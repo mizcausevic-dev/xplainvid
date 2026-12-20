@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "title": "Relay: agents that ship",
+  "aspect": "16:9",
+  "fps": 30,
+  "scenes": [
+    {
+      "style": "terminal-launch",
+      "payload": {
+        "title": "relay",
+        "tagline": "Give it a goal. Get a reviewed pull request.",
+        "command": "npx relay run \"ship onboarding v2\"",
+        "lines": ["Planning 14 steps", "Spawning 6 agents", "Running 212 checks"],
+        "result": "PR #481 ready  ->  all checks green"
+      },
+      "duration": 9,
+      "transition": "cut",
+      "caption": "Meet Relay: you type one goal, it plans the work."
+    },
+    {
+      "style": "agent-swarm",
+      "payload": {
+        "title": "One goal. Six agents. One afternoon.",
+        "goal": "Ship onboarding v2",
+        "result": "PR ready to merge, all checks green",
+        "stat": "38 min",
+        "statLabel": "goal to review"
+      },
+      "duration": 12,
+      "transition": "whip",
+      "caption": "Six specialised agents split the job, check each other, and report back."
+    },
+    {
+      "style": "milestone-counter",
+      "payload": {
+        "company": "Relay",
+        "label": "Pull requests merged",
+        "value": 120000,
+        "prefix": "",
+        "suffix": "+",
+        "format": "full",
+        "milestones": ["Private beta", "1,000 teams", "First 10k PRs", "Open source core", "120k merged"],
+        "headline": "Your backlog, handled."
+      },
+      "duration": 11,
+      "transition": "zoom",
+      "caption": "Over 120,000 merged pull requests later: your backlog, handled."
+    }
+  ],
+  "audio": { "mood": "auto", "music": 0.7, "sfx": 0.9 },
+  "captions": { "enabled": true, "style": "bold", "position": "bottom" }
+}

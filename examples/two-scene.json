@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "title": "Ship faster with XplainVid",
+  "aspect": "16:9",
+  "fps": 30,
+  "scenes": [
+    {
+      "style": "terminal-launch",
+      "payload": { "title": "xplainvid" },
+      "duration": 8,
+      "transition": "cut",
+      "caption": "One command renders a frame-exact explainer video."
+    },
+    {
+      "style": "bar-race",
+      "duration": 9,
+      "transition": "whip",
+      "caption": "Swap the data, keep the motion design. Every frame is pure code."
+    }
+  ],
+  "audio": { "mood": "uplift", "music": 0.7, "sfx": 0.9 },
+  "captions": { "enabled": true, "style": "karaoke", "position": "bottom" }
+}

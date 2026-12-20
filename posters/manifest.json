@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "styles": {
+    "laptop-reveal": {
+      "hash": "23d18543262fb513",
+      "t": 8.4,
+      "title": "Studio Laptop Reveal"
+    },
+    "phone-orbit": {
+      "hash": "921c5048af4030f3",
+      "t": 12.6,
+      "title": "Floating Phone Orbit"
+    },
+    "glass-panels": {
+      "hash": "f21a1552e6cdee27",
+      "t": 12.8,
+      "title": "Frosted Glass Panels"
+    },
+    "bento-keynote": {
+      "hash": "1b5de3fa628b500c",
+      "t": 12.2,
+      "title": "Bento Keynote"
+    },
+    "launch-countdown": {
+      "hash": "7ed2f7487f531ea4",
+      "t": 9.6,
+      "title": "Launch Countdown"
+    },
+    "milestone-counter": {
+      "hash": "0576dea1056321c4",
+      "t": 12.6,
+      "title": "Milestone Counter"
+    },
+    "kinetic-stomp": {
+      "hash": "a230d9c005c50c71",
+      "t": 10.2,
+      "title": "Kinetic Stomp"
+    },
+    "top-five": {
+      "hash": "484becce3697e7c8",
+      "t": 13.2,
+      "title": "Top Five Countdown"
+    },
+    "quiz-clock": {
+      "hash": "88efefbfdd7435a7",
+      "t": 11,
+      "title": "Quiz Clock"
+    },
+    "receipt-reveal": {
+      "hash": "7517c077692b5c2f",
+      "t": 11.2,
+      "title": "Receipt Reveal"
+    },
+    "streak-tracker": {
+      "hash": "0fa594110e9526f3",
+      "t": 11,
+      "title": "Streak Tracker"
+    },
+    "hot-take-cards": {
+      "hash": "dc6075a32ee76ce2",
+      "t": 12,
+      "title": "Hot Take Cards"
+    },
+    "terminal-launch": {
+      "hash": "fb66fea65653baf3",
+      "t": 7.199999999999999,
+      "title": "Terminal Launch"
+    },
+    "code-diff": {
+      "hash": "c3f1153383d20bee",
+      "t": 8.9,
+      "title": "Code Diff Cinema"
+    },
+    "agent-swarm": {
+      "hash": "5c6990ee94765687",
+      "t": 11.8,
+      "title": "Agent Swarm"
+    },
+    "transformer-flow": {
+      "hash": "366ca2ca7ca6f26b",
+      "t": 14.6,
+      "title": "Transformer Flow"
+    },
+    "iso-architecture": {
+      "hash": "980901d0d0e43475",
+      "t": 12.4,
+      "title": "Isometric Architecture"
+    },
+    "cost-showdown": {
+      "hash": "bfec61a984ca3820",
+      "t": 10.6,
+      "title": "Cost Showdown"
+    },
+    "evidence-board": {
+      "hash": "a70e60deb6e2df16",
+      "t": 13.2,
+      "title": "Evidence Board"
+    },
+    "redacted-dossier": {
+      "hash": "84708bb3c2d1cd8a",
+      "t": 12.2,
+      "title": "Redacted Dossier"
+    },
+    "flight-recorder": {
+      "hash": "f0bb67e23ce5b1ae",
+      "t": 12.6,
+      "title": "Flight Recorder"
+    },
+    "forensic-diorama": {
+      "hash": "643ad67e8c63eec6",
+      "t": 13.2,
+      "title": "Forensic Diorama"
+    },
+    "pyramid-collapse": {
+      "hash": "8f38f20610430c62",
+      "t": 13,
+      "title": "Pyramid Collapse"
+    },
+    "split-timeline": {
+      "hash": "9a2df41cbe49a2c7",
+      "t": 13,
+      "title": "Split Timeline"
+    },
+    "halftone-map": {
+      "hash": "385db5705787301d",
+      "t": 11.5,
+      "title": "Halftone News Map"
+    },
+    "globe-arcs": {
+      "hash": "742fc8a1fceeec75",
+      "t": 11,
+      "title": "Globe Arcs"
+    },
+    "bar-race": {
+      "hash": "bc8449f0099ac0df",
+      "t": 13.5,
+      "title": "Bar Chart Race"
+    },
+    "compound-curve": {
+      "hash": "f8778ba102320230",
+      "t": 12.5,
+      "title": "Compound Curve"
+    },
+    "territory-timelapse": {
+      "hash": "9c88fac0796b3c89",
+      "t": 14.5,
+      "title": "Territory Timelapse"
+    },
+    "strait-chokepoint": {
+      "hash": "91c779aa512f3312",
+      "t": 13.2,
+      "title": "Strait Chokepoint"
+    },
+    "flat-cosmos": {
+      "hash": "1ac8adbf86f9e527",
+      "t": 10.6,
+      "title": "Flat Vector Cosmos"
+    },
+    "black-hole": {
+      "hash": "e48d195dd671ee9e",
+      "t": 12.6,
+      "title": "Black Hole Lensing"
+    },
+    "cell-voyage": {
+      "hash": "d52e971b9b6e7017",
+      "t": 12,
+      "title": "Cell Voyage"
+    },
+    "scale-tower": {
+      "hash": "316096b4cccbd587",
+      "t": 13,
+      "title": "Scale Tower"
+    },
+    "exploded-engine": {
+      "hash": "7fec3edd50bb6d22",
+      "t": 6.5,
+      "title": "Exploded Machine"
+    },
+    "domino-scale": {
+      "hash": "cec9322c538ef398",
+      "t": 13.2,
+      "title": "Domino Scale"
+    },
+    "stick-logic": {
+      "hash": "61cceab3d141fb00",
+      "t": 12.6,
+      "title": "Stick Logic"
+    },
+    "whiteboard-sketch": {
+      "hash": "3c4e696e551e9cbd",
+      "t": 13,
+      "title": "Whiteboard Sketch"
+    },
+    "pareto-lever": {
+      "hash": "2090a9e8711a3ef5",
+      "t": 11.2,
+      "title": "Pareto Lever"
+    },
+    "dark-math": {
+      "hash": "17c9e570ab7c88b6",
+      "t": 12.8,
+      "title": "Dark Math Canvas"
+    },
+    "ink-essay": {
+      "hash": "ea8e362e014c1edc",
+      "t": 12.8,
+      "title": "Ink Essay"
+    },
+    "paper-collage": {
+      "hash": "53cf34e10d0ee5c1",
+      "t": 11,
+      "title": "Paper Collage"
+    },
+    "swiss-grid": {
+      "hash": "27984b6d1215f9bc",
+      "t": 11.2,
+      "title": "Swiss Grid"
+    },
+    "neon-glitch": {
+      "hash": "d5fc0a7ed256fd13",
+      "t": 9.4,
+      "title": "Neon Glitch"
+    },
+    "liquid-glass": {
+      "hash": "7b48b3bfa0e8cc77",
+      "t": 11.2,
+      "title": "Liquid Glass"
+    },
+    "fluid-shader": {
+      "hash": "455f8f7e37290207",
+      "t": 9.2,
+      "title": "Fluid Shader"
+    },
+    "paper-parallax": {
+      "hash": "8ac56dcf6b9fe69e",
+      "t": 11.2,
+      "title": "Paper Parallax"
+    },
+    "telestrator": {
+      "hash": "9a2b048589c355e3",
+      "t": 11.3,
+      "title": "Sports Telestrator"
+    }
+  },
+  "count": 48,
+  "cover": "63346c82eeeef450"
+}

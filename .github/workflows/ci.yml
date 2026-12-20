@@ -1,0 +1,54 @@
+# Unit, contract, browser (Playwright) and CLI render tests.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install Playwright Chromium
+        # Playwright is an optional peer: install it for CI only, without adding a lockfile.
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps chromium
+
+      - name: Tests
+        run: npm test
+
+      - name: README catalog is up to date
+        run: node tools/catalog.mjs --check
+
+      - name: Style QA (all styles, contact sheets)
+        run: node tools/check-style.mjs --all --frames 4
+
+      - name: Upload contact sheets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contact-sheets
+          path: tests/out/
+          retention-days: 7

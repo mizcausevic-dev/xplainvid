@@ -1,0 +1,480 @@
+#!/usr/bin/env node
+// XplainVid test suite. Zero dependencies: node:test + node:assert.
+//   node tests/run.mjs                 everything (browser + CLI tests skip themselves when Playwright / ffmpeg are missing)
+//   XV_SKIP_E2E=1 node tests/run.mjs   unit + contract tests only
+//
+// Unit:      engine/lib.js math, easing, seeded randomness, text fitting (with a measuring stub)
+// Security:  resolvePayload / validateProject against hostile input (prototype pollution, huge strings, wrong types)
+// Contract:  every registered style's metadata, fields and defaults (STYLE_CONTRACT.md)
+// CLI:       tools/render.mjs --list / --describe / input errors and exit codes
+// E2E:       each page loads with zero console errors (Playwright), render.html XVR API, a real 2 s MP4 render checked by ffprobe
+
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync, spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const lib = await import('../engine/lib.js');
+const { resolvePayload, encodePayload, decodePayload, ASPECTS } = await import('../engine/core.js');
+const { validateProject, emptyProject, LIMITS, TRANSITIONS } = await import('../engine/compose.js');
+const { MOODS, SFX_IDS } = await import('../engine/audio.js');
+const { STYLES, STYLE_MAP, COLLECTIONS, getStyle } = await import('../styles/index.js');
+
+const has = (bin, arg = '-version') => { const r = spawnSync(bin, [arg], { stdio: 'ignore' }); return !r.error && r.status === 0; };
+let chromium = null;
+if (!process.env.XV_SKIP_E2E) { try { ({ chromium } = await import('../tools/pw.mjs')); } catch { chromium = null; } }
+const HAVE_FFMPEG = has('ffmpeg') && has('ffprobe');
+const SKIP_E2E = process.env.XV_SKIP_E2E ? 'XV_SKIP_E2E is set' : !chromium ? 'Playwright is not installed' : false;
+
+// ------------------------------------------------------------------------------------------------ lib
+describe('engine/lib.js', () => {
+  it('easing functions start at 0 and end at 1', () => {
+    for (const [name, fn] of Object.entries(lib.ease)) {
+      assert.ok(Math.abs(fn(0)) < 1e-6, `${name}(0) = ${fn(0)}`);
+      assert.ok(Math.abs(fn(1) - 1) < 1e-6, `${name}(1) = ${fn(1)}`);
+      for (let i = 0; i <= 20; i++) assert.ok(Number.isFinite(fn(i / 20)), `${name} is finite`);
+    }
+  });
+  it('monotonic eases are non-decreasing', () => {
+    for (const name of ['linear', 'inQuad', 'outQuad', 'inOutQuad', 'inCubic', 'outCubic', 'inOutCubic', 'outQuart', 'inOutQuart', 'outExpo', 'inExpo', 'inOutExpo', 'inOutSine', 'outSine']) {
+      let prev = -Infinity;
+      for (let i = 0; i <= 100; i++) { const v = lib.ease[name](i / 100); assert.ok(v >= prev - 1e-12, `${name} decreases at ${i / 100}`); prev = v; }
+    }
+  });
+  it('clamp / lerp / invLerp / remap / seg / window01 / smoothstep', () => {
+    assert.equal(lib.clamp(5), 1); assert.equal(lib.clamp(-5), 0); assert.equal(lib.clamp(5, 0, 10), 5);
+    assert.equal(lib.lerp(10, 20, 0.5), 15); assert.equal(lib.invLerp(10, 20, 15), 0.5); assert.equal(lib.invLerp(3, 3, 9), 0);
+    assert.equal(lib.remap(5, 0, 10, 100, 200), 150);
+    assert.equal(lib.seg(0, 1, 2), 0); assert.equal(lib.seg(3, 1, 2), 1); assert.equal(lib.seg(1.5, 1, 2), 0.5);
+    assert.equal(lib.window01(0, 1, 5), 0); assert.equal(lib.window01(3, 1, 5), 1); assert.equal(lib.window01(6, 1, 5), 0);
+    assert.equal(lib.smoothstep(0, 1, 0.5), 0.5);
+    assert.equal(lib.spring(0, 1), 0); assert.ok(Math.abs(lib.spring(10, 0) - 1) < 1e-6);
+  });
+  it('rng is deterministic, seed-sensitive and in [0, 1)', () => {
+    const a = lib.rng(42), b = lib.rng(42), c = lib.rng(43);
+    const A = Array.from({ length: 1000 }, a), B = Array.from({ length: 1000 }, b), C = Array.from({ length: 1000 }, c);
+    assert.deepEqual(A, B);
+    assert.notDeepEqual(A, C);
+    assert.ok(A.every((v) => v >= 0 && v < 1));
+    const mean = A.reduce((s, v) => s + v, 0) / A.length;
+    assert.ok(mean > 0.45 && mean < 0.55, `mean ${mean}`);
+    assert.deepEqual(Array.from({ length: 5 }, lib.rng('seed')), Array.from({ length: 5 }, lib.rng('seed')));
+    const r = lib.rng(7);
+    for (let i = 0; i < 200; i++) { const n = r.int(3, 6); assert.ok(Number.isInteger(n) && n >= 3 && n <= 6); }
+    for (let i = 0; i < 200; i++) { const n = r.range(-2, 2); assert.ok(n >= -2 && n < 2); }
+    assert.ok(['x', 'y'].includes(r.pick(['x', 'y']))); assert.ok([-1, 1].includes(r.sign()));
+  });
+  it('hashString and noise are pure', () => {
+    assert.equal(lib.hashString('xplainvid'), lib.hashString('xplainvid'));
+    assert.notEqual(lib.hashString('a'), lib.hashString('b'));
+    for (let i = 0; i < 100; i++) {
+      const x = i * 0.37, y = i * 0.11;
+      assert.equal(lib.noise1(x, 3), lib.noise1(x, 3)); assert.equal(lib.noise2(x, y, 3), lib.noise2(x, y, 3));
+      for (const v of [lib.noise1(x), lib.noise2(x, y), lib.fbm(x, y)]) assert.ok(v >= 0 && v <= 1);
+      assert.ok(Math.abs(lib.wobble(x)) <= 1);
+    }
+  });
+  it('color helpers round-trip', () => {
+    assert.deepEqual(lib.hexToRgb('#ff8000'), { r: 255, g: 128, b: 0 });
+    assert.equal(lib.rgbToHex({ r: 255, g: 128, b: 0 }), '#ff8000');
+    assert.equal(lib.mixColor('#000000', '#ffffff', 0.5), '#808080');
+    assert.equal(lib.onColor('#ffffff'), '#0b0b0f'); assert.equal(lib.onColor('#000000'), '#ffffff');
+    assert.equal(lib.rgba('#ff0000', 2), 'rgba(255,0,0,1)');
+  });
+  it('typewriter / countUp', () => {
+    assert.equal(lib.typewriter('hello', 0), ''); assert.equal(lib.typewriter('hello', 1), 'hello'); assert.equal(lib.typewriter(null, 1), '');
+    assert.equal(lib.countUp(1000, 1), '1,000'); assert.equal(lib.countUp(2.5e9, 1, { compact: true, prefix: '$' }), '$2.5B');
+    assert.equal(lib.countUp(100, 0.5, { suffix: '%' }), '50%');
+  });
+
+  // A canvas-free measuring stub: width = chars * size * 0.56 (enough to test the fitting logic).
+  const stub = () => {
+    let font = '10px sans', stack = [];
+    return {
+      get font() { return font; }, set font(v) { font = v; },
+      save() { stack.push(font); }, restore() { font = stack.pop() ?? font; },
+      measureText(s) { const size = parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]); return { width: [...String(s)].length * size * 0.56 }; },
+    };
+  };
+  it('fitText fits, respects bounds and is monotonic in maxW', () => {
+    const g = stub(), s = 'Explainer videos from pure code';
+    let prev = Infinity;
+    for (let maxW = 2000; maxW >= 100; maxW -= 50) {
+      const size = lib.fitText(g, s, maxW, 120, 10);
+      assert.ok(size >= 10 && size <= 120, `size ${size}`);
+      assert.ok(size <= prev, `fitText not monotonic at ${maxW}`); prev = size;
+      if (size > 10) { g.font = lib.font(800, size); assert.ok(g.measureText(s).width <= maxW + 1e-6, `overflow at ${maxW}`); }
+    }
+    assert.equal(lib.fitText(g, '', 10, 50, 5), 50);
+  });
+  it('wrapLines never exceeds maxW (long words are hard-broken)', () => {
+    const g = stub(); g.font = lib.font(700, 40);
+    const text = 'a supercalifragilisticexpialidocious word and pneumonoultramicroscopicsilicovolcanoconiosis too';
+    const lines = lib.wrapLines(g, text, 300);
+    assert.ok(lines.length > 2);
+    for (const l of lines) assert.ok(g.measureText(l).width <= 300, `"${l}" overflows`);
+    assert.equal(lines.join('').replace(/\s/g, ''), text.replace(/\s/g, ''));
+  });
+  it('fitParagraph shrinks to fit the box and honours maxLines', () => {
+    const g = stub(), text = 'The quick brown fox jumps over the lazy dog '.repeat(4);
+    const r = lib.fitParagraph(g, text, 600, 300, 96, 12, 700, 'sans', 1.2, 6);
+    assert.ok(r.lines.length <= 6 && r.lines.length * r.lineHeight <= 300, JSON.stringify(r));
+    const big = lib.fitParagraph(g, text, 4000, 4000, 96, 12);
+    assert.ok(big.size >= r.size);
+  });
+  it('safeArea and grid stay inside the frame', () => {
+    for (const [W, H] of Object.values(ASPECTS)) {
+      const s = lib.safeArea(W, H);
+      assert.ok(s.x > 0 && s.y > 0 && s.x + s.w < W && s.y + s.h < H);
+      for (const c of lib.grid(7, s, 3, 10)) assert.ok(c.x >= s.x - 1e-9 && c.x + c.w <= s.x + s.w + 1e-9);
+    }
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ sanitizing
+describe('payload + project sanitizing (hostile input)', () => {
+  const style = getStyle('terminal-launch') || STYLES[0];
+  const textField = style.fields.find((f) => f.type === 'text');
+  const listField = style.fields.find((f) => f.type === 'list');
+  const colorField = style.fields.find((f) => f.type === 'color');
+
+  it('does not pollute prototypes', () => {
+    const hostile = JSON.parse('{"__proto__":{"polluted":"yes"},"constructor":{"prototype":{"polluted2":"yes"}},"title":"x","scenes":[{"style":"' + style.id + '","payload":{"__proto__":{"polluted3":"yes"},"constructor":{"prototype":{"polluted4":1}}},"__proto__":{"polluted5":1}}],"audio":{"__proto__":{"polluted6":1}},"captions":{"__proto__":{"polluted7":1}}}');
+    const v = validateProject(hostile);
+    const p2 = resolvePayload(style, JSON.parse('{"__proto__":{"evil":1},"' + (textField?.key || 'title') + '":"ok"}'));
+    for (const k of ['polluted', 'polluted2', 'polluted3', 'polluted4', 'polluted5', 'polluted6', 'polluted7', 'evil']) {
+      assert.equal(({})[k], undefined, `Object.prototype.${k} was polluted`);
+      assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, k), false);
+    }
+    assert.equal(v.project.scenes.length, 1);
+    assert.equal(Object.getPrototypeOf(v.project.scenes[0].payload), Object.prototype);
+    assert.ok(!Object.prototype.hasOwnProperty.call(v.project.scenes[0].payload, '__proto__'));
+    assert.ok(!Object.prototype.hasOwnProperty.call(p2, '__proto__'));
+    assert.deepEqual(Object.keys(v.project).sort(), Object.keys(emptyProject()).sort());
+  });
+  it('only keeps declared payload keys', () => {
+    const p = resolvePayload(style, { injected: '<img src=x onerror=alert(1)>', toString: 'x', hasOwnProperty: 1 });
+    assert.deepEqual(Object.keys(p).sort(), Object.keys(style.defaults).sort());
+  });
+  it('length-limits huge strings and lists', () => {
+    const huge = 'A'.repeat(5_000_000);
+    const p = resolvePayload(style, { [textField.key]: huge, ...(listField ? { [listField.key]: Array(10_000).fill(huge) } : {}) });
+    assert.ok(p[textField.key].length <= (textField.max ?? 120));
+    if (listField) {
+      assert.ok(p[listField.key].length <= (listField.max ?? 8));
+      assert.ok(p[listField.key].every((s) => typeof s === 'string' && s.length <= (listField.maxLen ?? 80)));
+    }
+    const v = validateProject({ title: huge, scenes: [{ style: style.id, caption: huge }] });
+    assert.ok(v.project.title.length <= LIMITS.title);
+    assert.ok(v.project.scenes[0].caption.length <= LIMITS.caption);
+    const big = validateProject('x'.repeat(2_000_001));
+    assert.equal(big.ok, false); assert.equal(big.project.scenes.length, 0);
+  });
+  it('coerces wrong types to safe values', () => {
+    for (const s of STYLES) {
+      const junk = {};
+      for (const f of s.fields) junk[f.key] = { number: 'NaN', list: 'not a list', color: 'red; background:url(//evil)', select: '__nope__', bool: 'yes', text: { nested: ['object'] } }[f.type];
+      const p = resolvePayload(s, junk);
+      for (const f of s.fields) {
+        const v = p[f.key];
+        if (f.type === 'number') assert.equal(typeof v, 'number', `${s.id}.${f.key}`);
+        if (f.type === 'list') assert.ok(Array.isArray(v), `${s.id}.${f.key}`);
+        if (f.type === 'color') assert.match(v, /^#[0-9a-f]{6}$/i, `${s.id}.${f.key}`);
+        if (f.type === 'select') assert.ok((f.options || []).some((o) => (o.value ?? o) === v), `${s.id}.${f.key}`);
+        if (f.type === 'bool') assert.equal(typeof v, 'boolean', `${s.id}.${f.key}`);
+        if (f.type === 'text') assert.equal(typeof v, 'string', `${s.id}.${f.key}`);
+      }
+    }
+  });
+  it('clamps numbers and rejects non-finite values', () => {
+    for (const s of STYLES) for (const f of s.fields.filter((x) => x.type === 'number')) {
+      assert.equal(resolvePayload(s, { [f.key]: 1e300 })[f.key], f.max ?? 1e15);
+      assert.equal(resolvePayload(s, { [f.key]: -1e300 })[f.key], f.min ?? -1e15);
+      assert.equal(resolvePayload(s, { [f.key]: Infinity })[f.key], s.defaults[f.key]);
+      assert.equal(resolvePayload(s, { [f.key]: '1e999' })[f.key], s.defaults[f.key]);
+    }
+  });
+  it('strips control characters from text', () => {
+    const p = resolvePayload(style, { [textField.key]: 'a\u0000b\u001bc\nd' });
+    assert.ok(!/[\u0000-\u001f]/.test(p[textField.key]));
+    const v = validateProject({ title: 'x\u202eevil\u0007', scenes: [{ style: style.id, caption: 'line1\nline2\u2066\u202d' }] });
+    assert.ok(!/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(v.project.title + v.project.scenes[0].caption));
+  });
+  it('rejects or repairs malformed projects', () => {
+    for (const bad of [null, 42, 'not json', '[]', [], true, '{"scenes": 5}']) {
+      const v = validateProject(bad);
+      assert.equal(v.project.scenes.length, 0, JSON.stringify(bad));
+      assert.ok(v.errors.length > 0 || (typeof bad === 'string' && bad === '[]'), JSON.stringify(bad));
+    }
+    const v = validateProject({ version: 9, aspect: '4:3', fps: 1000, scenes: [null, 'x', { style: 'does-not-exist' }, { style: '__proto__' }, { style: 'constructor' }, { style: 'toString' }, { style: style.id, duration: 99999, transition: 'explode' }, { style: style.id, duration: -5 }], audio: { mood: 'rage', music: 99, sfx: -1 }, captions: { style: 'comic', position: 'top', enabled: 'yes' } });
+    assert.equal(v.ok, false);
+    assert.equal(v.project.scenes.length, 2);
+    assert.equal(v.project.aspect, '16:9'); assert.equal(v.project.fps, 30);
+    assert.equal(v.project.scenes[0].duration, LIMITS.maxDur); assert.equal(v.project.scenes[1].duration, LIMITS.minDur);
+    assert.ok(TRANSITIONS.includes(v.project.scenes[0].transition));
+    assert.equal(v.project.audio.mood, 'auto'); assert.equal(v.project.audio.music, 1); assert.equal(v.project.audio.sfx, 0);
+    assert.equal(v.project.captions.style, 'bold'); assert.equal(v.project.captions.position, 'bottom');
+    assert.ok(v.errors.some((e) => /does-not-exist/.test(e)));
+  });
+  it('caps the number of scenes', () => {
+    const v = validateProject({ scenes: Array.from({ length: 500 }, () => ({ style: style.id })) });
+    assert.equal(v.project.scenes.length, LIMITS.scenes);
+  });
+  it('accepts a well-formed project unchanged in meaning', () => {
+    const v = validateProject({ version: 1, title: 'Demo', aspect: '9:16', fps: 60, scenes: [{ style: style.id, payload: { [textField.key]: 'Hello' }, duration: 5, transition: 'whip', caption: 'Hi there' }], audio: { mood: 'noir', music: 0.5, sfx: 0.2 }, captions: { enabled: false, style: 'karaoke', position: 'middle' } });
+    assert.equal(v.ok, true, v.errors.join(' '));
+    assert.equal(v.project.aspect, '9:16'); assert.equal(v.project.fps, 60); assert.equal(v.project.scenes[0].transition, 'whip');
+    assert.equal(v.project.scenes[0].payload[textField.key], 'Hello'); assert.equal(v.project.audio.mood, 'noir');
+    assert.equal(v.project.captions.enabled, false); assert.equal(v.project.captions.style, 'karaoke');
+    // idempotent
+    assert.deepEqual(validateProject(v.project).project, v.project);
+  });
+  it('encodePayload / decodePayload round-trip unicode and reject garbage', () => {
+    const obj = { title: 'Ünïcødé ✓ 漢字 🚀', n: 3 };
+    assert.deepEqual(decodePayload(encodePayload(obj)), obj);
+    assert.deepEqual(decodePayload('%%%not base64'), {});
+    if (colorField) assert.equal(resolvePayload(style, { [colorField.key]: '#ABCDEF' })[colorField.key], '#ABCDEF');
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ registry contract
+describe('style registry contract', () => {
+  const FIELD_TYPES = ['text', 'number', 'list', 'color', 'select', 'bool'];
+  const BANNED = ['Math.random', 'Date.now', 'new Date(', 'performance.now', 'requestAnimationFrame', 'setTimeout', 'setInterval', 'fetch(', 'XMLHttpRequest', 'innerHTML', 'eval(', 'new Function'];
+  it('has styles in every collection and unique ids', () => {
+    assert.ok(STYLES.length >= 8, `${STYLES.length} styles`);
+    const ids = STYLES.map((s) => s.id);
+    assert.equal(new Set(ids).size, ids.length, 'duplicate style ids');
+    for (const c of COLLECTIONS) assert.ok(c.id && c.title && c.blurb, `collection ${c.id}`);
+    assert.equal(Object.keys(STYLE_MAP).length, STYLES.length);
+    assert.equal(getStyle('__proto__'), null); assert.equal(getStyle('constructor'), null);
+  });
+  for (const s of STYLES) {
+    it(`${s.id}`, () => {
+      assert.match(s.id, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+      const file = join(ROOT, 'styles', s.collection, `${s.id}.js`);
+      assert.ok(existsSync(file), `missing ${file}`);
+      for (const k of ['title', 'tagline', 'prompt']) assert.ok(typeof s[k] === 'string' && s[k].trim().length > 2, `${k} must be a non-empty string`);
+      assert.ok(s.title.length <= 40, 'title too long');
+      assert.ok(['2d', '3d'].includes(s.tech));
+      assert.ok(typeof s.duration === 'number' && s.duration >= 6 && s.duration <= 30, `duration ${s.duration}`);
+      assert.ok(MOODS.includes(s.mood), `mood ${s.mood}`);
+      assert.ok(Array.isArray(s.palette) && s.palette.length >= 4 && s.palette.length <= 6 && s.palette.every((c) => /^#[0-9a-f]{6}$/i.test(c)), 'palette: 4-6 #rrggbb');
+      assert.ok(Array.isArray(s.tags) && s.tags.length && s.tags.every((t) => typeof t === 'string'), 'tags');
+      assert.ok(Array.isArray(s.bestFor) && s.bestFor.length && s.bestFor.every((t) => typeof t === 'string'), 'bestFor');
+      assert.equal(typeof s.setup, 'function');
+      if (s.poster != null) assert.ok(s.poster >= 0 && s.poster <= s.duration, 'poster within duration');
+      if (s.featured != null) assert.equal(typeof s.featured, 'boolean');
+      // fields + defaults
+      assert.ok(Array.isArray(s.fields) && s.fields.length > 0, 'fields');
+      const keys = s.fields.map((f) => f.key);
+      assert.equal(new Set(keys).size, keys.length, 'duplicate field keys');
+      for (const f of s.fields) {
+        assert.ok(typeof f.key === 'string' && /^[A-Za-z][A-Za-z0-9_]*$/.test(f.key), `field key ${f.key}`);
+        assert.ok(typeof f.label === 'string' && f.label.length, `field ${f.key} label`);
+        assert.ok(FIELD_TYPES.includes(f.type), `field ${f.key} type ${f.type}`);
+        assert.ok(f.key in s.defaults, `field ${f.key} has no default`);
+        const d = s.defaults[f.key];
+        if (f.type === 'text') assert.equal(typeof d, 'string', `${f.key} default`);
+        if (f.type === 'number') { assert.ok(Number.isFinite(d), `${f.key} default`); if (f.min != null) assert.ok(d >= f.min); if (f.max != null) assert.ok(d <= f.max); }
+        if (f.type === 'list') { assert.ok(Array.isArray(d) && d.every((x) => typeof x === 'string'), `${f.key} default`); assert.ok(d.length <= (f.max ?? 8), `${f.key} default too long`); }
+        if (f.type === 'color') assert.match(d, /^#[0-9a-f]{6}$/i, `${f.key} default`);
+        if (f.type === 'select') { assert.ok(Array.isArray(f.options) && f.options.length, `${f.key} options`); assert.ok(f.options.some((o) => (o.value ?? o) === d), `${f.key} default not an option`); }
+        if (f.type === 'bool') assert.equal(typeof d, 'boolean', `${f.key} default`);
+      }
+      // defaults survive sanitizing unchanged (they respect every max / maxLen / range)
+      assert.deepEqual(resolvePayload(s, s.defaults), s.defaults);
+      // prompt placeholders refer to real fields
+      for (const [, k] of s.prompt.matchAll(/\{(\w+)\}/g)) assert.ok(keys.includes(k), `prompt placeholder {${k}} is not a field`);
+      // sound cues
+      if (s.sfx != null) {
+        assert.equal(typeof s.sfx, 'function');
+        const cues = s.sfx(s.defaults) || [];
+        assert.ok(Array.isArray(cues));
+        for (const c of cues) { assert.ok(SFX_IDS.includes(c.id), `unknown sfx "${c.id}"`); assert.ok(Number.isFinite(c.t) && c.t >= 0 && c.t <= s.duration + 0.5, `sfx t ${c.t}`); }
+      }
+      // determinism rules in the source
+      const src = readFileSync(file, 'utf8');
+      for (const b of BANNED) assert.ok(!src.includes(b), `banned API in source: ${b}`);
+    });
+  }
+  it('at most two featured styles per collection', () => {
+    const n = {}; for (const s of STYLES) if (s.featured) n[s.collection] = (n[s.collection] || 0) + 1;
+    for (const [c, k] of Object.entries(n)) assert.ok(k <= 2, `${c} has ${k} featured styles`);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ CLI (no browser)
+describe('tools/render.mjs (CLI)', () => {
+  const cli = (...args) => spawnSync(process.execPath, [join(ROOT, 'tools/render.mjs'), ...args], { encoding: 'utf8', cwd: ROOT });
+  it('--list --json lists every style', () => {
+    const r = cli('--list', '--json');
+    assert.equal(r.status, 0, r.stderr);
+    const list = JSON.parse(r.stdout);
+    assert.equal(list.length, STYLES.length);
+    assert.ok(list.every((s) => s.id && s.collection && s.tech && s.duration && s.title));
+  });
+  it('--list prints a table', () => {
+    const r = cli('--list');
+    assert.equal(r.status, 0); assert.match(r.stdout, /ID\s+COLLECTION\s+TECH\s+DUR\s+TITLE/);
+  });
+  it('--describe prints fields, defaults and prompt as JSON', () => {
+    const r = cli('--describe', STYLES[0].id);
+    assert.equal(r.status, 0, r.stderr);
+    const d = JSON.parse(r.stdout);
+    assert.equal(d.id, STYLES[0].id); assert.deepEqual(d.defaults, STYLES[0].defaults); assert.equal(d.prompt, STYLES[0].prompt);
+    assert.ok(Array.isArray(d.fields) && d.fields.length);
+  });
+  it('reports input errors with exit code 2', () => {
+    const cases = [
+      ['--describe', 'no-such-style'], ['--style', 'no-such-style'], ['--style', STYLES[0].id, '--payload', '{oops'],
+      ['--style', STYLES[0].id, '--payload', '[1,2]'], ['--style', STYLES[0].id, '--aspect', '4:3'], ['--style', STYLES[0].id, '--fps', '17'],
+      ['--style', STYLES[0].id, '--scale', '9'], ['--style', STYLES[0].id, '--duration', '0'], ['--bogus-flag'], ['--project', '/definitely/not/here.json'],
+    ];
+    for (const c of cases) { const r = cli(...c); assert.equal(r.status, 2, `${c.join(' ')} -> ${r.status}: ${r.stderr}`); assert.match(r.stderr, /error:/); }
+  });
+  it('suggests close style ids', () => {
+    const id = STYLES[0].id, typo = id.slice(0, -1);
+    assert.match(cli('--describe', typo).stderr, new RegExp(`Did you mean ${id}`));
+  });
+});
+
+describe('tools/serve.mjs', () => {
+  let srv;
+  before(async () => { const { startServer } = await import('../tools/serve.mjs'); srv = await startServer(0); });
+  after(() => srv.server.close());
+  const get = (path, method = 'GET') => new Promise((ok, fail) => { const r = http.request(`${srv.url}${path}`, { method }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }); r.on('error', fail); r.end(); });
+  it('serves files and blocks path traversal', async () => {
+    assert.equal(await get('/index.html'), 200);
+    assert.equal(await get('/render.html'), 200);
+    for (const p of ['/../../etc/passwd', '/%2e%2e/%2e%2e/etc/passwd', '/..%2f..%2fetc%2fpasswd', '/%2e%2e%5c%2e%2e%5cetc%5cpasswd']) assert.notEqual(await get(p), 200, p);
+    assert.equal(await get('/index.html', 'POST'), 405);
+    assert.equal(await get('/index.html', 'DELETE'), 405);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ e2e (browser)
+describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
+  let browser, srv;
+  before(async () => {
+    const { startServer } = await import('../tools/serve.mjs');
+    srv = await startServer(0);
+    browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
+  });
+  after(async () => { await browser?.close(); srv?.server.close(); });
+
+  async function visit(path, settle = 2500, act = null) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
+    const errors = [], warnings = [];
+    page.on('console', (m) => {
+      if (m.type() !== 'error') return;
+      const url = m.location()?.url || '';
+      // a style registered after the last `npm run posters` has no poster yet: the gallery falls back to live stills
+      const id = /\/posters\/([^/]+)-16x9\.webp/.exec(url)?.[1];
+      if (id && !existsSync(join(ROOT, 'posters', `${decodeURIComponent(id)}-16x9.webp`))) { warnings.push(`missing poster ${id}`); return; }
+      errors.push(`${m.text()} ${url}`.trim());
+    });
+    page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    page.on('requestfailed', (r) => { if (!/posters\//.test(r.url())) errors.push(`request failed: ${r.url()} ${r.failure()?.errorText}`); });
+    await page.goto(`${srv.url}/${path}`, { waitUntil: 'load' });
+    await page.waitForTimeout(settle);
+    if (act) await act(page);
+    await page.close();
+    if (warnings.length) console.log(`  note (${path}): ${warnings.join(', ')}`);
+    return errors;
+  }
+  it('index.html (gallery)', async () => {
+    const errs = await visit('index.html', 3000, async (page) => {
+      // open the first card's preview modal through the deep link and let it play
+      await page.goto(`${srv.url}/index.html#style=${STYLES[0].id}`); await page.waitForTimeout(2500);
+    });
+    assert.deepEqual(errs, []);
+  });
+  it('studio.html', async () => {
+    assert.deepEqual(await visit('studio.html', 3000), []);
+    const project = { title: 'E2E', scenes: [{ style: STYLES[0].id, duration: 4 }, { style: 'terminal-launch', duration: 4, transition: 'wipe', caption: 'Hello' }] };
+    assert.deepEqual(await visit(`studio.html#project=${encodePayload(project)}`, 3500), []);
+  });
+  it('hostile deep links do not crash any page', async () => {
+    for (const path of ['studio.html#style=__proto__', 'studio.html#style=constructor&p=e30', 'index.html#style=__proto__', 'thumbs.html#style=constructor', 'player.html?style=__proto__&t=1', 'render.html#project=bm90LWpzb24']) {
+      const errs = await visit(path, 1800);
+      assert.deepEqual(errs.filter((e) => /pageerror|TypeError|ReferenceError/.test(e)), [], path);
+    }
+  });
+  it('thumbs.html', async () => { assert.deepEqual(await visit(`thumbs.html#style=${STYLES[0].id}&t=5`, 3000), []); });
+  it('player.html', async () => {
+    assert.deepEqual(await visit(`player.html?style=${STYLES[0].id}&loop=0&t=3`, 2000), []);
+    assert.deepEqual(await visit(`player.html?style=terminal-launch&aspect=9:16`, 2000), []);
+  });
+  it('render.html exposes a working XVR API', async () => {
+    const page = await browser.newPage();
+    const errors = []; page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.message));
+    const project = { title: 'XVR', aspect: '9:16', scenes: [{ style: 'terminal-launch', duration: 3 }, { style: 'terminal-launch', payload: { title: 'two' }, duration: 3, transition: 'zoom' }] };
+    await page.goto(`${srv.url}/render.html#project=${encodePayload(project)}&scale=0.25`);
+    const info = await page.evaluate(() => window.XVR.ready);
+    assert.equal(info.duration, 6); assert.equal(info.fps, 30); assert.equal(info.width, 270); assert.equal(info.height, 480); assert.equal(info.frames, 180);
+    const r = await page.evaluate(async () => {
+      const X = window.XVR, out = [];
+      for (const t of [0.5, 3.2, 5.9, 0.5]) { const e = await X.renderAt(t); out.push({ e, h: await X.frameBase64('png') }); }
+      const wav = await X.soundtrackWav();
+      return { out, wavHead: wav.slice(0, 8), wavLen: wav.length };
+    });
+    assert.ok(r.out.every((x) => x.e === null), JSON.stringify(r.out.map((x) => x.e)));
+    assert.equal(r.out[0].h, r.out[3].h, 'same t must give identical pixels');
+    assert.notEqual(r.out[0].h, r.out[1].h);
+    assert.equal(r.wavHead.slice(0, 4), 'UklG'); // "RIFF"
+    assert.ok(r.wavLen > 6 * 48000 * 4 * 1.3, 'WAV covers the full duration');
+    // a hostile project is rejected cleanly
+    const bad = await page.evaluate(() => window.XVR.load({ scenes: [{ style: '__proto__' }] }).then(() => 'loaded', (e) => e.message));
+    assert.match(bad, /Invalid project/);
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+});
+
+describe('e2e: CLI render', { skip: SKIP_E2E || (!HAVE_FFMPEG && 'ffmpeg/ffprobe not installed') }, () => {
+  let dir;
+  before(() => { dir = mkdtempSync(join(tmpdir(), 'xv-test-')); });
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = (args) => new Promise((ok) => {
+    const p = spawn(process.execPath, [join(ROOT, 'tools/render.mjs'), ...args], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = ''; p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
+    p.on('close', (code) => ok({ code, out, err }));
+  });
+  const probe = (file) => JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_type,codec_name,width,height,pix_fmt,nb_read_frames,sample_rate,channels:format=duration', '-of', 'json', file], { encoding: 'utf8' }).stdout);
+  it('renders a 2-second clip at --scale 0.25 (H.264 + AAC, exact frame count)', async () => {
+    const out = join(dir, 'clip.mp4');
+    const r = await run(['--style', 'terminal-launch', '--duration', '2', '--scale', '0.25', '--payload', '{"title":"test clip","__proto__":{"x":1}}', '--out', out, '--quiet']);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out.trim(), out);
+    const j = probe(out), v = j.streams.find((s) => s.codec_type === 'video'), a = j.streams.find((s) => s.codec_type === 'audio');
+    assert.equal(v.codec_name, 'h264'); assert.equal(v.width, 480); assert.equal(v.height, 270); assert.equal(v.pix_fmt, 'yuv420p');
+    assert.equal(Number(v.nb_read_frames), 60);
+    assert.ok(Math.abs(Number(j.format.duration) - 2) < 0.06, `duration ${j.format.duration}`);
+    assert.equal(a?.codec_name, 'aac'); assert.equal(Number(a.sample_rate), 48000); assert.equal(a.channels, 2);
+  });
+  it('renders a 2-scene 9:16 project without audio', async () => {
+    const pj = join(dir, 'p.json'), out = join(dir, 'p.mp4');
+    const fs = await import('node:fs');
+    fs.writeFileSync(pj, JSON.stringify({ title: 'two', aspect: '9:16', scenes: [{ style: 'terminal-launch', duration: 2 }, { style: 'terminal-launch', duration: 2, transition: 'slide', caption: 'Second scene' }] }));
+    const r = await run(['--project', pj, '--scale', '0.25', '--no-audio', '--out', out, '--quiet']);
+    assert.equal(r.code, 0, r.err);
+    const j = probe(out), v = j.streams.find((s) => s.codec_type === 'video');
+    assert.equal(v.width, 270); assert.equal(v.height, 480); assert.equal(Number(v.nb_read_frames), 120);
+    assert.equal(j.streams.filter((s) => s.codec_type === 'audio').length, 0);
+  });
+  it('frames-only output is identical with 1 and 2 workers (deterministic)', async () => {
+    const a = join(dir, 'fa'), b = join(dir, 'fb');
+    for (const [d, w] of [[a, '1'], [b, '2']]) { const r = await run(['--style', 'terminal-launch', '--duration', '2', '--scale', '0.2', '--fps', '24', '--no-audio', '--workers', w, '--frames-only', d, '--quiet']); assert.equal(r.code, 0, r.err); }
+    for (const i of [0, 7, 23, 47]) {
+      const f = `frame_${String(i).padStart(5, '0')}.png`;
+      assert.ok(readFileSync(join(a, f)).equals(readFileSync(join(b, f))), `${f} differs between worker counts`);
+    }
+  });
+});
+

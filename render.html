@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' 'sha256-0aFboQ54E+1XbnLAq1IBAfNZ42bm9Pedme8l72NbxlI='; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<meta name="robots" content="noindex" />
+<title>XplainVid Render Target</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="./vendor/fonts/fonts.css" />
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #050507; color: #9a9aa8; font: 14px/1.4 Inter, system-ui, sans-serif; }
+  body { display: grid; place-items: center; }
+  canvas { max-width: 100vw; max-height: 100vh; display: block; }
+  #status { position: fixed; left: 12px; bottom: 10px; opacity: .7; }
+</style>
+</head>
+<body>
+<!-- Headless render target for tools/render.mjs and tools/posters.mjs. Drive it through window.XVR (see app/render.js). -->
+<canvas id="out" aria-label="Rendered frame"></canvas>
+<div id="status" role="status">Waiting for a project</div>
+<script type="module" src="./app/render.js"></script>
+</body>
+</html>
