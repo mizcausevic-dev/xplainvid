@@ -12,5 +12,6 @@ import art from './art/index.js';
 const byCollection = { launch, shorts, 'ai-dev': aiDev, investigate, maps, science, ideas, art };
 export const STYLES = COLLECTIONS.flatMap((c) => (byCollection[c.id] || []).map((s) => ({ ...s, collection: c.id })));
 export const STYLE_MAP = Object.fromEntries(STYLES.map((s) => [s.id, s]));
-export const getStyle = (id) => STYLE_MAP[id] || null;
+// own-property lookup only: ids like "__proto__" or "constructor" from URLs/CLI must not resolve to Object.prototype members
+export const getStyle = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(STYLE_MAP, id) ? STYLE_MAP[id] : null);
 export { COLLECTIONS };

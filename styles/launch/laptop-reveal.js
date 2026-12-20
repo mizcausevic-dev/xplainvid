@@ -25,12 +25,26 @@ export default {
     const { ease, seg, lerp, text, rgba, fitText, mixColor } = lib;
     const scene = new THREE.Scene();
     kit.envMap(renderer, scene, 0.6);
-    kit.studio(scene, { bg: '#f1eee9', key: 2.4, fill: 0.55, rim: 0.8, shadowSize: 6, floorSize: 60 });
+    const lights = kit.studio(scene, { bg: '#f1eee9', key: 3.1, fill: 0.36, rim: 0.9, shadowSize: 4.2, floorSize: 60, keyPos: [4.5, 9, 5] });
+    lights.key.shadow.radius = 4;
     const camera = kit.makeCamera(W, H, 30);
 
     // turntable
     const table = kit.mesh(new THREE.CylinderGeometry(3.2, 3.3, 0.22, 96), kit.matte('#e7e3dd', { roughness: 0.6 }));
     table.position.y = 0.11; scene.add(table);
+    // turntable detailing: brushed top inset + a thin accent light ring around the rim
+    const inset = kit.mesh(new THREE.CylinderGeometry(3.0, 3.0, 0.012, 96), kit.matte('#dcd7cf', { roughness: 0.5 }), { cast: false });
+    inset.position.y = 0.226; scene.add(inset);
+    const rimGlow = new THREE.Mesh(new THREE.TorusGeometry(3.28, 0.014, 8, 160), kit.glow(p.accent, 1.6));
+    rimGlow.rotation.x = Math.PI / 2; rimGlow.position.y = 0.2; scene.add(rimGlow);
+    // soft contact shadow that rides with the laptop
+    const contactTex = kit.canvasTexture(256, 256, (g, w, h) => {
+      const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      gr.addColorStop(0, 'rgba(20,18,16,0.5)'); gr.addColorStop(0.55, 'rgba(20,18,16,0.2)'); gr.addColorStop(1, 'rgba(20,18,16,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    });
+    const contact = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.4), new THREE.MeshBasicMaterial({ map: contactTex.texture, transparent: true, depthWrite: false }));
+    contact.rotation.x = -Math.PI / 2; contact.position.y = 0.234; scene.add(contact);
     const rig = new THREE.Group(); rig.position.y = 0.22; scene.add(rig);
 
     // base
@@ -72,7 +86,7 @@ export default {
     const glowLight = new THREE.PointLight(p.accent, 0, 4); glowLight.position.set(0, 1.0, 0.8); hinge.add(glowLight);
 
     const keysPath = portrait
-      ? [{ t: 0, pos: [0.6, 4.6, 10.5], look: [0, 0.9, 0] }, { t: 4, pos: [3.6, 3.2, 8.2], look: [0, 1.1, 0] }, { t: 9, pos: [-4.2, 2.8, 7.6], look: [0, 1.2, 0] }, { t: 14, pos: [0, 3.0, 9.6], look: [0, 1.5, 0] }]
+      ? [{ t: 0, pos: [0.6, 4.6, 9.4], look: [0, 0.65, -0.2] }, { t: 4, pos: [4.4, 3.2, 8.4], look: [0.25, 1.0, -0.6] }, { t: 9, pos: [-4.6, 2.9, 7.9], look: [-0.25, 1.05, -0.6] }, { t: 14, pos: [0, 2.6, 8.0], look: [0, 1.12, -0.45] }]
       : [{ t: 0, pos: [1.2, 3.4, 8.4], look: [0, 0.6, 0] }, { t: 4, pos: [4.2, 2.4, 6.2], look: [0, 1.0, 0] }, { t: 9, pos: [-4.6, 2.2, 5.8], look: [0, 1.1, 0] }, { t: 14, pos: [0, 2.1, 7.4], look: [0, 1.25, 0] }];
 
     return {
@@ -82,6 +96,8 @@ export default {
         hinge.rotation.x = lerp(Math.PI / 2 - 0.02, -0.28, open);
         rig.rotation.y = lerp(-0.5, 0.18, seg(t, 0, 10, ease.inOutSine)) - 0.18 * seg(t, 10, 14, ease.inOutSine);
         table.rotation.y = rig.rotation.y;
+        contact.rotation.z = rig.rotation.y;
+        rimGlow.material.emissiveIntensity = 0.6 + 1.4 * open + 0.6 * seg(t, 10.2, 11.2, ease.outCubic);
         glowLight.intensity = 3 * open;
         screen.redraw(t);
         kit.cameraPath(camera, keysPath, t);
@@ -97,8 +113,18 @@ export default {
           text(g, p.cta, W / 2, y, { size, weight: 600, family: 'mono', color: '#ffffff', align: 'center', baseline: 'middle', maxW: w - 64 });
           g.restore();
         }
-        const tk = lib.window01(t, 0.3, 3.4, 0.6, 0.6);
-        if (tk > 0) text(g, p.tagline, W / 2, portrait ? H * 0.12 : H * 0.1, { size: portrait ? 52 : 46, weight: 700, color: '#1c1c20', align: 'center', alpha: tk, maxW: W * 0.86 });
+        // tagline: opens the piece, returns larger for the held final frame
+        const tk = Math.max(lib.window01(t, 0.3, 3.4, 0.6, 0.6), seg(t, 10.6, 11.6, ease.outCubic));
+        if (tk > 0 && String(p.tagline).trim()) {
+          const fin = seg(t, 10.6, 11.6, ease.outCubic);
+          const maxS = portrait ? lerp(52, 66, fin) : lerp(46, 52, fin);
+          const para = lib.fitParagraph(g, p.tagline, W * (portrait ? 0.84 : 0.7), portrait ? 220 : 130, maxS, 22, 800, 'sans', 1.15, portrait ? 3 : 2);
+          const y0 = portrait ? H * 0.13 : H * 0.1;
+          g.save(); g.globalAlpha = tk; g.translate(0, (1 - tk) * -16);
+          para.lines.forEach((ln, i) => text(g, ln, W / 2, y0 + i * para.lineHeight, { size: para.size, weight: 800, color: '#1c1c20', align: 'center', tracking: -para.size * 0.02 }));
+          if (fin > 0) { g.fillStyle = p.accent; const lw = 90 * fin; g.fillRect(W / 2 - lw / 2, y0 + (para.lines.length - 1) * para.lineHeight + para.size * 0.55, lw, 6); }
+          g.restore();
+        }
       },
     };
   },
