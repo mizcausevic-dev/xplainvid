@@ -51,12 +51,15 @@ export const decodePayload = (str) => {
 
 // ---------- shared WebGL ----------
 let THREE = null, kit = null, sharedRenderer = null;
-export async function loadThree() {
-  if (!THREE) {
-    THREE = await import('three');
-    kit = await import('./three-kit.js');
+let threePromise = null;
+/** Load three.js + kit once. Concurrent callers share one promise (no race). */
+export function loadThree() {
+  if (!threePromise) {
+    threePromise = Promise.all([import('three'), import('./three-kit.js')])
+      .then(([t, k]) => { THREE = t; kit = k; return { THREE, kit }; })
+      .catch((e) => { threePromise = null; throw e; });
   }
-  return { THREE, kit };
+  return threePromise;
 }
 function getRenderer() {
   if (!sharedRenderer) {

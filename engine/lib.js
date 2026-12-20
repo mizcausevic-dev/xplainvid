@@ -29,7 +29,7 @@ export const ease = {
   inOutExpo: (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? Math.pow(2, 20 * t - 10) / 2 : (2 - Math.pow(2, -20 * t + 10)) / 2),
   inOutSine: (t) => -(Math.cos(Math.PI * t) - 1) / 2,
   outSine: (t) => Math.sin((t * Math.PI) / 2),
-  outBack: (t, s = 1.70158) => 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2),
+  outBack: (t, s = 1.70158) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2)),
   inBack: (t, s = 1.70158) => (s + 1) * t * t * t - s * t * t,
   outElastic: (t) => (t <= 0 ? 0 : t >= 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * (TAU / 3)) + 1),
   outBounce: (t) => {
@@ -133,15 +133,18 @@ export const font = (weight = 600, size = 32, family = 'sans') => `${weight} ${M
 
 // ---------- text ----------
 /** Largest font size (<= max, >= min) so `text` fits in maxW on one line. */
-export function fitText(g, text, maxW, max = 120, min = 10, weight = 800, family = 'sans') {
+export function fitText(g, text, maxW, max = 120, min = 10, weight = 800, family = 'sans', tracking = 0) {
   let lo = min, hi = max;
+  const extra = tracking ? tracking * Math.max(0, [...String(text ?? '')].length - 1) : 0;
+  const fits = () => g.measureText(text).width + extra <= maxW;
   g.save();
+  if ('letterSpacing' in g) g.letterSpacing = '0px';
   g.font = font(weight, hi, family);
-  if (g.measureText(text).width <= maxW) { g.restore(); return hi; }
+  if (fits()) { g.restore(); return hi; }
   while (hi - lo > 0.5) {
     const mid = (lo + hi) / 2;
     g.font = font(weight, mid, family);
-    if (g.measureText(text).width <= maxW) lo = mid; else hi = mid;
+    if (fits()) lo = mid; else hi = mid;
   }
   g.restore();
   return Math.floor(lo);
@@ -167,16 +170,45 @@ export function wrapLines(g, text, maxW) {
  * Returns { size, lines, lineHeight }. Set g.font yourself afterwards with font(weight, size, family).
  */
 export function fitParagraph(g, text, maxW, maxH, max = 96, min = 12, weight = 700, family = 'sans', lh = 1.15, maxLines = 99) {
-  let best = { size: min, lines: [], lineHeight: min * lh };
+  let best = null;
+  const words = String(text ?? '').split(/\s+/).filter(Boolean);
   g.save();
+  if ('letterSpacing' in g) g.letterSpacing = '0px';
   for (let s = max; s >= min; s -= Math.max(1, Math.round(s * 0.06))) {
     g.font = font(weight, s, family);
+    // A size only counts when every whole word fits on a line (no mid-word breaks).
+    if (s > min && words.some((w) => g.measureText(w).width > maxW)) continue;
     const lines = wrapLines(g, text, maxW);
-    if (lines.length <= maxLines && lines.length * s * lh <= maxH) { best = { size: s, lines, lineHeight: s * lh }; break; }
     best = { size: s, lines, lineHeight: s * lh };
+    if (lines.length <= maxLines && lines.length * s * lh <= maxH) { g.restore(); return best; }
+  }
+  // Nothing fits even at min size: clamp to the line budget and mark the cut with an ellipsis.
+  if (!best) { g.font = font(weight, min, family); best = { size: min, lines: wrapLines(g, text, maxW), lineHeight: min * lh }; }
+  const budget = Math.max(1, Math.min(maxLines, Math.floor(maxH / best.lineHeight) || 1));
+  if (best.lines.length > budget) {
+    g.font = font(weight, best.size, family);
+    const lines = best.lines.slice(0, budget);
+    let last = lines[budget - 1];
+    while (last.length > 1 && g.measureText(last + '\u2026').width > maxW) last = last.slice(0, -1).trimEnd();
+    lines[budget - 1] = last + '\u2026';
+    best = { ...best, lines };
   }
   g.restore();
   return best;
+}
+/**
+ * Re-wrap the same text into the same number of lines at the narrowest width,
+ * so the last line is not a lone orphan word. Uses the current g.font.
+ */
+export function balanceLines(g, text, maxW) {
+  const base = wrapLines(g, text, maxW);
+  if (base.length < 2) return base;
+  let lo = maxW * 0.4, hi = maxW, out = base;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2, l = wrapLines(g, text, mid);
+    if (l.length === base.length) { hi = mid; out = l; } else lo = mid;
+  }
+  return out;
 }
 /**
  * Draw text with options. align: left|center|right, baseline: alphabetic|middle|top.
@@ -186,7 +218,7 @@ export function text(g, str, x, y, { size = 32, weight = 700, family = 'sans', c
   str = String(str ?? '');
   if (!str || alpha <= 0) return 0;
   let s = size;
-  if (maxW > 0) s = Math.min(size, fitText(g, str, maxW, size, 6, weight, family));
+  if (maxW > 0) s = Math.min(size, fitText(g, str, maxW, size, 6, weight, family, tracking));
   g.save();
   g.globalAlpha *= clamp(alpha);
   g.font = font(weight, s, family);
@@ -206,8 +238,12 @@ export function countUp(value, p, { decimals = 0, prefix = '', suffix = '', comp
   const v = Number(value) * clamp(p);
   if (compact) {
     const abs = Math.abs(v);
-    const [d, s] = abs >= 1e12 ? [1e12, 'T'] : abs >= 1e9 ? [1e9, 'B'] : abs >= 1e6 ? [1e6, 'M'] : abs >= 1e3 ? [1e3, 'K'] : [1, ''];
-    return prefix + (v / d).toFixed(d === 1 ? decimals : 1) + s + suffix;
+    const units = [[1, ''], [1e3, 'K'], [1e6, 'M'], [1e9, 'B'], [1e12, 'T']];
+    let i = abs >= 1e12 ? 4 : abs >= 1e9 ? 3 : abs >= 1e6 ? 2 : abs >= 1e3 ? 1 : 0;
+    const fmt = (k) => (v / units[k][0]).toFixed(k === 0 ? decimals : 1);
+    // 999,999 rounds to "1000.0K": promote to the next unit after rounding.
+    if (i < 4 && Math.abs(Number(fmt(i))) >= 1000) i += 1;
+    return prefix + fmt(i) + units[i][1] + suffix;
   }
   return prefix + v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + suffix;
 }
@@ -402,7 +438,7 @@ export default {
   TAU, clamp, lerp, invLerp, remap, smoothstep, fract, pingpong, ease, seg, window01, spring, stagger,
   rng, hashString, noise1, noise2, fbm, wobble,
   hexToRgb, rgbToHex, rgba, mixColor, shade, luminance, onColor,
-  FONTS, font, fitText, wrapLines, fitParagraph, text, typewriter, countUp,
+  FONTS, font, fitText, wrapLines, fitParagraph, balanceLines, text, typewriter, countUp,
   roundRect, fillRoundRect, circle, ring, arrow, polyline, smoothPath, star, polygon, sketchLine,
   linearBg, radialGlow, vignette, grain, scanlines, halftone, paper,
   makeCanvas, camera2d, shake, safeArea, grid,
