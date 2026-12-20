@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// Tiny dependency-free static server for local preview and the headless tools.
+// Usage: node tools/serve.mjs [port]   (serves the repo root, binds 127.0.0.1 only)
+import http from 'node:http';
+import { createReadStream, statSync } from 'node:fs';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.webm': 'video/webm', '.md': 'text/markdown; charset=utf-8', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json' };
+
+export function startServer(port = 0) {
+  const server = http.createServer((req, res) => {
+    try {
+      const url = new URL(req.url, 'http://x');
+      let p = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+      let file = resolve(join(ROOT, p));
+      if (file !== ROOT && !file.startsWith(ROOT + sep)) { res.writeHead(403).end('Forbidden'); return; }
+      let st = statSync(file, { throwIfNoEntry: false });
+      if (st?.isDirectory()) { file = join(file, 'index.html'); st = statSync(file, { throwIfNoEntry: false }); }
+      if (!st) { res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found'); return; }
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+      createReadStream(file).pipe(res);
+    } catch { res.writeHead(400).end('Bad request'); }
+  });
+  return new Promise((ok) => server.listen(port, '127.0.0.1', () => ok({ server, port: server.address().port, url: `http://127.0.0.1:${server.address().port}` })));
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { url } = await startServer(Number(process.argv[2]) || 8080);
+  console.log(`XplainVid serving ${ROOT} at ${url}`);
+}
