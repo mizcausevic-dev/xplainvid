@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' 'sha256-ms/jsJcM1Ylw62skNFI60/KU0ur8a8ECe6nISu4+xzM=' 'sha256-0aFboQ54E+1XbnLAq1IBAfNZ42bm9Pedme8l72NbxlI='; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<title>XplainVid Studio · Edit and export explainer videos</title>
+<meta name="description" content="Arrange code-rendered scenes, write captions, pick a score and export a frame-exact MP4 in your browser. No uploads, no render bills." />
+<meta name="theme-color" content="#08080b" />
+<meta name="color-scheme" content="dark light" />
+<link rel="icon" href="logo.svg" type="image/svg+xml" />
+<script>try{var d=document.documentElement,s=localStorage.getItem('xv.theme');if(s==='light')d.setAttribute('data-theme','light');}catch(e){}</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+<link rel="preload" href="vendor/fonts/Inter-400_900.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="vendor/fonts/Manrope-400_800.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="vendor/fonts/fonts.css" />
+<link rel="stylesheet" href="app/ui.css" />
+<link rel="stylesheet" href="app/studio.css" />
+<link rel="modulepreload" href="engine/core.js" />
+<link rel="modulepreload" href="engine/lib.js" />
+<link rel="modulepreload" href="engine/compose.js" />
+<link rel="modulepreload" href="engine/audio.js" />
+<script type="module" src="app/studio.js"></script>
+</head>
+<body class="studio">
+<a class="skip-link" href="#viewer">Skip to preview</a>
+
+<svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/></g></symbol>
+  <symbol id="i-dup" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></g></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14.5 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></g></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/></g></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 4.5-4.5L15 5"/><path d="M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3"/></g></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></g></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M4.5 19.5h15"/></g></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.5v-11M7 9l5-5 5 5M4.5 19.5h15"/></g></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></g></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M8 4.5v15M16 4.5v15M3.5 9.5H8M3.5 14.5H8M16 9.5h4.5M16 14.5h4.5"/></g></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></g></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></g></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></g></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17 10.2a2.4 2.4 0 1 0 0 3.6" stroke-linecap="round"/></g></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/></g></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9"/></g></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 11-11M13 7l2-2 4 4-2 2"/><path d="M18 2.5v2M20.5 5h-2M8 3v2M9 4H7M20 13v2M21 14h-2" stroke-width="1.6"/></g></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></g></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g></symbol>
+  <symbol id="i-step-b" viewBox="0 0 24 24"><g fill="currentColor"><path d="M17 6.2v11.6a.8.8 0 0 1-1.2.7L8 13.4V17a1 1 0 0 1-2 0V7a1 1 0 0 1 2 0v3.6l7.8-5.1a.8.8 0 0 1 1.2.7Z"/></g></symbol>
+  <symbol id="i-step-f" viewBox="0 0 24 24"><g fill="currentColor"><path d="M7 6.2v11.6a.8.8 0 0 0 1.2.7L16 13.4V17a1 1 0 0 0 2 0V7a1 1 0 0 0-2 0v3.6L8.2 5.5A.8.8 0 0 0 7 6.2Z"/></g></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.2M12 17.2v.1"/></g></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h8l4.5 4.5v12.5H6Z"/><path d="M13.5 3.5V8.5h5" /></g></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 4.5 1.9 6.2 6.5 7-4.6.8-5.9 2.5-6.5 7-.6-4.5-1.9-6.2-6.5-7 4.6-.8 5.9-2.5 6.5-7Zm6.5 11c.3 2.1.9 2.8 3 3.2-2.1.4-2.7 1.1-3 3.2-.3-2.1-.9-2.8-3-3.2 2.1-.4 2.7-1.1 3-3.2Z" fill="currentColor"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 8.5h14L15 5M19.5 15.5h-14L9 19"/></g></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12h17M7 8.5 3.5 12 7 15.5M17 8.5l3.5 3.5-3.5 3.5"/></g></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3.5 9 4.8-9 4.8-9-4.8Z"/><path d="m3 12.5 9 4.8 9-4.8M3 16.5l9 4.8 9-4.8" stroke-linecap="round"/></g></symbol>
+</svg>
+
+<header class="site-header" id="site-header">
+  <div class="header-inner">
+    <a class="brand" href="index.html" aria-label="XplainVid home">
+      <img src="logo.svg" width="30" height="30" alt="" />
+      <span class="wordmark" aria-hidden="true">Xplain<b>Vid</b></span>
+    </a>
+    <nav class="main-nav" aria-label="Primary">
+      <a href="index.html">Styles</a>
+      <a href="studio.html" aria-current="page">Studio</a>
+      <a href="thumbs.html">Thumbnails</a>
+    </nav>
+    <div class="doc">
+      <label class="sr-only" for="doc-title">Project title</label>
+      <input class="doc-title" id="doc-title" maxlength="80" autocomplete="off" spellcheck="false" />
+      <span class="save-state" id="save-state" aria-live="polite"></span>
+    </div>
+    <div class="header-tools">
+      <div class="tool-group" role="group" aria-label="History">
+        <button class="btn btn-ghost icon-btn" id="btn-undo" type="button" aria-label="Undo" data-tip="Undo (Ctrl+Z)" disabled><svg aria-hidden="true"><use href="#i-undo"/></svg></button>
+        <button class="btn btn-ghost icon-btn" id="btn-redo" type="button" aria-label="Redo" data-tip="Redo (Ctrl+Shift+Z)" disabled><svg aria-hidden="true"><use href="#i-redo"/></svg></button>
+      </div>
+      <div class="menu-wrap">
+        <button class="btn btn-ghost" id="btn-file" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="file-menu"><svg aria-hidden="true"><use href="#i-file"/></svg><span class="lbl">Project</span></button>
+        <div class="menu" id="file-menu" role="menu" aria-label="Project" hidden>
+          <button role="menuitem" type="button" data-act="new"><svg aria-hidden="true"><use href="#i-plus"/></svg>New project</button>
+          <button role="menuitem" type="button" data-act="open"><svg aria-hidden="true"><use href="#i-upload"/></svg>Open project file…</button>
+          <button role="menuitem" type="button" data-act="save"><svg aria-hidden="true"><use href="#i-download"/></svg>Save project file<kbd>Ctrl S</kbd></button>
+          <hr />
+          <button role="menuitem" type="button" data-act="share"><svg aria-hidden="true"><use href="#i-link"/></svg>Copy share link</button>
+          <button role="menuitem" type="button" data-act="script"><svg aria-hidden="true"><use href="#i-wand"/></svg>Script to storyboard…</button>
+          <hr />
+          <button role="menuitem" type="button" data-act="keys"><svg aria-hidden="true"><use href="#i-keys"/></svg>Keyboard shortcuts<kbd>?</kbd></button>
+        </div>
+      </div>
+      <button class="btn btn-ghost icon-btn theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light theme" data-tip="Switch theme">
+        <svg class="when-dark" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="when-light" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <button class="btn btn-primary" id="btn-export" type="button"><svg aria-hidden="true"><use href="#i-download"/></svg><span>Export</span></button>
+    </div>
+  </div>
+</header>
+
+<main class="workspace" id="main">
+  <!-- Scenes -->
+  <aside class="panel scenes" aria-labelledby="scenes-h">
+    <div class="panel-head">
+      <div>
+        <h2 id="scenes-h">Scenes</h2>
+        <p class="panel-meta" id="scenes-meta">No scenes yet</p>
+      </div>
+      <div class="panel-actions">
+        <button class="btn btn-sm icon-btn" id="btn-script" type="button" aria-label="Script to storyboard" data-tip="Script to storyboard"><svg aria-hidden="true"><use href="#i-wand"/></svg></button>
+        <button class="btn btn-sm btn-primary" id="btn-add" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button>
+      </div>
+    </div>
+    <ol class="scene-list" id="scene-list" aria-label="Scenes, in playback order"></ol>
+    <p class="panel-foot hint" id="scenes-hint">Drag to reorder, or use <kbd>Alt</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd>.</p>
+  </aside>
+
+  <!-- Preview -->
+  <section class="stage" aria-label="Preview">
+    <div class="stage-bar">
+      <div class="seg" role="group" aria-label="Aspect ratio" id="aspect-seg">
+        <button type="button" data-aspect="16:9" aria-pressed="true">16:9</button>
+        <button type="button" data-aspect="9:16" aria-pressed="false">9:16</button>
+        <button type="button" data-aspect="1:1" aria-pressed="false">1:1</button>
+      </div>
+      <span class="stage-chip" id="mood-chip" title="Soundtrack mood"><svg aria-hidden="true"><use href="#i-music"/></svg><span id="mood-chip-text">Auto</span></span>
+      <span class="spacer"></span>
+      <span class="stage-chip subtle" id="audio-state" hidden></span>
+      <button class="btn btn-ghost btn-sm" id="btn-cc" type="button" aria-pressed="true" data-tip="Captions (C)"><svg aria-hidden="true"><use href="#i-cc"/></svg><span class="lbl">Captions</span></button>
+    </div>
+    <div class="viewer" id="viewer" tabindex="-1">
+      <div class="frame" id="frame">
+        <canvas id="preview" role="img" aria-label="Video preview"></canvas>
+        <button class="big-play" id="big-play" type="button" aria-label="Play"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
+        <div class="viewer-caption-live sr-only" id="caption-live" aria-live="off"></div>
+      </div>
+      <div class="empty" id="empty" hidden>
+        <div class="empty-inner">
+          <p class="eyebrow"><svg aria-hidden="true"><use href="#i-spark"/></svg>New video</p>
+          <h2>Start from a template</h2>
+          <p class="empty-sub">Every scene is rendered from code, so you can change every word and still export frame-exact.</p>
+          <div class="templates" id="templates"></div>
+          <div class="empty-actions">
+            <button class="btn" type="button" id="empty-add"><svg aria-hidden="true"><use href="#i-plus"/></svg>Pick a style</button>
+            <button class="btn" type="button" id="empty-script"><svg aria-hidden="true"><use href="#i-wand"/></svg>Paste a script</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="transport" role="group" aria-label="Playback">
+      <button class="btn btn-ghost icon-btn" id="btn-start" type="button" aria-label="Go to start" data-tip="Start (Home)"><svg aria-hidden="true"><use href="#i-step-b"/></svg></button>
+      <button class="btn btn-primary icon-btn play" id="btn-play" type="button" aria-label="Play" data-tip="Play (Space)"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button class="btn btn-ghost icon-btn" id="btn-next" type="button" aria-label="Next scene" data-tip="Next scene (↓)"><svg aria-hidden="true"><use href="#i-step-f"/></svg></button>
+      <div class="timecode" aria-live="off"><span id="tc-now">00:00.0</span><span class="tc-sep">/</span><span id="tc-total">00:00.0</span></div>
+      <span class="spacer"></span>
+      <span class="scene-now" id="scene-now"></span>
+      <button class="btn btn-ghost icon-btn" id="btn-sound" type="button" aria-label="Unmute preview" aria-pressed="false" data-tip="Sound (M)"><svg aria-hidden="true"><use href="#i-mute"/></svg></button>
+      <button class="btn btn-ghost icon-btn" id="btn-full" type="button" aria-label="Fullscreen" data-tip="Fullscreen (F)"><svg aria-hidden="true"><use href="#i-expand"/></svg></button>
+      <button class="btn btn-ghost icon-btn hide-sm" id="btn-keys" type="button" aria-label="Keyboard shortcuts" data-tip="Shortcuts (?)"><svg aria-hidden="true"><use href="#i-keys"/></svg></button>
+    </div>
+    <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Timeline position" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0 seconds">
+      <div class="ruler" id="ruler" aria-hidden="true"></div>
+      <div class="lane lane-scenes" id="lane-scenes"></div>
+      <div class="lane lane-audio" id="lane-audio" aria-hidden="true"><canvas id="voice-wave"></canvas></div>
+      <div class="playhead" id="playhead" aria-hidden="true"><span></span></div>
+    </div>
+  </section>
+
+  <!-- Inspector -->
+  <aside class="panel inspector" aria-label="Inspector">
+    <div class="tabs" role="tablist" aria-label="Inspector sections">
+      <button role="tab" type="button" id="tab-scene" aria-controls="pane-scene" aria-selected="true">Scene</button>
+      <button role="tab" type="button" id="tab-project" aria-controls="pane-project" aria-selected="false" tabindex="-1">Project</button>
+    </div>
+    <div class="pane" role="tabpanel" id="pane-scene" aria-labelledby="tab-scene"></div>
+    <div class="pane" role="tabpanel" id="pane-project" aria-labelledby="tab-project" hidden></div>
+  </aside>
+</main>
+
+<!-- Style picker -->
+<dialog class="dlg dlg-wide" id="dlg-styles" aria-labelledby="styles-h">
+  <div class="dlg-head">
+    <div>
+      <h2 id="styles-h">Add a scene</h2>
+      <p class="dlg-sub" id="styles-sub">Pick a style. You can change every word afterwards.</p>
+    </div>
+    <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="picker-bar">
+    <label class="search">
+      <svg aria-hidden="true"><use href="#i-search"/></svg>
+      <span class="sr-only">Search styles</span>
+      <input class="input" type="search" id="style-search" placeholder="Search by name, tag or use case" autocomplete="off" />
+    </label>
+    <div class="chips" id="style-cols" role="group" aria-label="Filter by collection"></div>
+  </div>
+  <div class="picker-grid" id="style-grid" role="list"></div>
+  <p class="picker-empty" id="style-empty" hidden></p>
+</dialog>
+
+<!-- Script to storyboard -->
+<dialog class="dlg" id="dlg-script" aria-labelledby="script-h">
+  <form method="dialog" id="script-form">
+    <div class="dlg-head">
+      <div>
+        <h2 id="script-h">Script to storyboard</h2>
+        <p class="dlg-sub">Paste your narration. Each paragraph becomes a scene with that paragraph as its caption.</p>
+      </div>
+      <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="dlg-body">
+      <div class="field">
+        <label for="script-text">Script</label>
+        <textarea class="textarea script-text" id="script-text" rows="10" maxlength="12000" placeholder="Most teams spend days on a 30-second explainer.&#10;&#10;XplainVid renders every frame from code, right in your browser.&#10;&#10;Pick a style, type your words, and export an MP4 in minutes."></textarea>
+        <p class="hint" id="script-stats">Separate paragraphs with a blank line. About 2.6 words per second.</p>
+      </div>
+      <fieldset class="radio-row">
+        <legend class="label">When adding</legend>
+        <label><input type="radio" name="script-mode" value="replace" checked /> Replace current scenes</label>
+        <label><input type="radio" name="script-mode" value="append" /> Append to the end</label>
+      </fieldset>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+      <button class="btn btn-primary" type="submit" id="script-go" value="go"><svg aria-hidden="true"><use href="#i-wand"/></svg>Build storyboard</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Export -->
+<dialog class="dlg" id="dlg-export" aria-labelledby="export-h">
+  <div class="dlg-head">
+    <div>
+      <h2 id="export-h">Export video</h2>
+      <p class="dlg-sub" id="export-sub"></p>
+    </div>
+    <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="dlg-body" id="export-setup">
+    <div class="field">
+      <span class="label" id="res-label">Resolution</span>
+      <div class="seg seg-full" role="group" aria-labelledby="res-label" id="res-seg">
+        <button type="button" data-res="720" aria-pressed="false">720p</button>
+        <button type="button" data-res="1080" aria-pressed="true">1080p</button>
+        <button type="button" data-res="2160" aria-pressed="false">4K</button>
+      </div>
+    </div>
+    <div class="field">
+      <span class="label" id="fps-label">Frame rate</span>
+      <div class="seg seg-full" role="group" aria-labelledby="fps-label" id="fps-seg">
+        <button type="button" data-fps="24" aria-pressed="false">24 fps</button>
+        <button type="button" data-fps="30" aria-pressed="true">30 fps</button>
+        <button type="button" data-fps="60" aria-pressed="false">60 fps</button>
+      </div>
+    </div>
+    <label class="switch-row"><input type="checkbox" id="exp-audio" checked /><span class="switch" aria-hidden="true"></span><span>Include soundtrack and sound effects</span></label>
+    <div class="format-card" id="format-card" aria-live="polite"></div>
+  </div>
+  <div class="dlg-body" id="export-run" hidden>
+    <div class="progress-head"><span id="exp-phase">Preparing</span><span id="exp-pct">0%</span></div>
+    <progress id="exp-progress" max="1" value="0" aria-labelledby="exp-phase"></progress>
+    <p class="exp-detail" id="exp-detail"></p>
+    <p class="sr-only" id="exp-live" aria-live="polite"></p>
+  </div>
+  <div class="dlg-body" id="export-done" hidden>
+    <video id="exp-video" controls playsinline preload="metadata"></video>
+    <dl class="exp-info" id="exp-info"></dl>
+  </div>
+  <div class="dlg-foot" id="export-foot">
+    <button class="btn btn-ghost" type="button" id="exp-cancel">Cancel</button>
+    <button class="btn btn-primary" type="button" id="exp-go"><svg aria-hidden="true"><use href="#i-film"/></svg>Export MP4</button>
+  </div>
+</dialog>
+
+<!-- Share -->
+<dialog class="dlg" id="dlg-share" aria-labelledby="share-h">
+  <div class="dlg-head">
+    <div>
+      <h2 id="share-h">Share link</h2>
+      <p class="dlg-sub">The whole project lives in the link. Nothing is uploaded. Voice-over files are not included.</p>
+    </div>
+    <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="dlg-body">
+    <div class="field">
+      <label for="share-url">Link</label>
+      <textarea class="textarea mono share-url" id="share-url" rows="4" readonly></textarea>
+      <p class="hint" id="share-hint"></p>
+    </div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn btn-ghost" type="button" data-close>Close</button>
+    <button class="btn btn-primary" type="button" id="share-copy"><svg aria-hidden="true"><use href="#i-link"/></svg>Copy link</button>
+  </div>
+</dialog>
+
+<!-- Shortcuts -->
+<dialog class="dlg" id="dlg-keys" aria-labelledby="keys-h">
+  <div class="dlg-head">
+    <h2 id="keys-h">Keyboard shortcuts</h2>
+    <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="dlg-body keys-grid" id="keys-grid"></div>
+</dialog>
+
+<input type="file" id="file-json" accept="application/json,.json" hidden />
+<input type="file" id="file-voice" accept="audio/*" hidden />
+<div class="toast-host" id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

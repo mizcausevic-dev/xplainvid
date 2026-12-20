@@ -73,3 +73,10 @@ No `innerHTML` with any user or payload text (use `textContent`/DOM APIs). No th
 (fonts and libs are vendored). User-uploaded files stay local (object URLs, revoked when done). CSP meta tag on every page:
 `default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:`
 (the import map is an inline script: give it a sha256 hash in script-src or keep it as the only inline script and add its hash).
+
+## render.html (headless render target, owner: release/tooling)
+Loads a project from `#project=<base64url>&scale=<s>`, `window.name = 'xvr:' + JSON`, a same-origin
+`postMessage({ type: 'xvr:load', project, scale })`, or `XVR.load(project, { scale })`, and exposes
+`window.XVR = { ready, info: { duration, fps, frames, width, height, aspect, scale, title, mood, scenes, warnings },
+load, renderAt(t) /* Promise<null|error> */, soundtrackWav() /* Promise<base64 WAV> */, frameBase64(fmt, q), sendFrame(url, fmt, q), sendSoundtrack(url) }`.
+Driven by `tools/render.mjs` (MP4 CLI) and `tools/posters.mjs` through `tools/session.mjs`. `player.html` logic lives in `app/player.js`.
