@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' 'sha256-ms/jsJcM1Ylw62skNFI60/KU0ur8a8ECe6nISu4+xzM=' 'sha256-0aFboQ54E+1XbnLAq1IBAfNZ42bm9Pedme8l72NbxlI='; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<title>XplainVid · Explainer videos from pure code</title>
+<meta name="description" content="A free, open-source library of code-rendered explainer-video styles. Preview live, edit every line, and export MP4 right in your browser. No servers, no render bills." />
+<meta name="theme-color" content="#08080b" />
+<meta name="color-scheme" content="dark light" />
+<link rel="canonical" href="./" />
+<link rel="icon" href="logo.svg" type="image/svg+xml" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="XplainVid" />
+<meta property="og:title" content="XplainVid · Explainer videos from pure code" />
+<meta property="og:description" content="Preview, edit and export MP4 explainer videos in your browser. Dozens of code-rendered 2D and 3D styles, 16:9 and 9:16. $0 render bills." />
+<meta property="og:image" content="og-cover.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="XplainVid style gallery: a grid of animated explainer-video styles" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="XplainVid · Explainer videos from pure code" />
+<meta name="twitter:description" content="Preview, edit and export MP4 explainer videos in your browser. $0 render bills." />
+<meta name="twitter:image" content="og-cover.png" />
+<script>try{var d=document.documentElement,s=localStorage.getItem('xv.theme');if(s==='light')d.setAttribute('data-theme','light');}catch(e){}</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+<link rel="preload" href="vendor/fonts/Inter-400_900.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="vendor/fonts/Manrope-400_800.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="vendor/fonts/fonts.css" />
+<link rel="stylesheet" href="app/ui.css" />
+<link rel="stylesheet" href="app/gallery.css" />
+<link rel="modulepreload" href="engine/core.js" />
+<link rel="modulepreload" href="engine/lib.js" />
+<script type="module" src="app/gallery.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#library" data-i18n="skip">Skip to content</a>
+
+<svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></g></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></g></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3Z"/></g></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15"/></g></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></g></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M4.5 19.5h15"/></g></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17.5 5-4.5 4 3.5 3-2.5 4.5 3.5"/></g></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M8 4.5v15M16 4.5v15M3.5 9.5H8M3.5 14.5H8M16 9.5h4.5M16 14.5h4.5"/></g></symbol>
+  <symbol id="i-studio" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/><path d="m10.5 8 3.5 2-3.5 2Z" fill="currentColor"/></g></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></g></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></g></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/></g><g fill="currentColor"><circle cx="9" cy="9" r="1.4"/><circle cx="15" cy="15" r="1.4"/><circle cx="15" cy="9" r="1.4"/><circle cx="9" cy="15" r="1.4"/></g></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></g></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></g></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15h4.5"/></g></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 4.5 1.9 6.2 6.5 7-4.6.8-5.9 2.5-6.5 7-.6-4.5-1.9-6.2-6.5-7 4.6-.8 5.9-2.5 6.5-7Zm6.5 11c.3 2.1.9 2.8 3 3.2-2.1.4-2.7 1.1-3 3.2-.3-2.1-.9-2.8-3-3.2 2.1-.4 2.7-1.1 3-3.2Z" fill="currentColor"/></symbol>
+  <symbol id="i-browser" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18"/></g></symbol>
+  <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h13M13 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.2M12 17.2v.1"/></g></symbol>
+</svg>
+
+<header class="site-header" id="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./" aria-label="XplainVid">
+      <img src="logo.svg" width="30" height="30" alt="" />
+      <span class="wordmark" aria-hidden="true">Xplain<b>Vid</b></span>
+    </a>
+    <nav class="main-nav" aria-label="Primary" data-i18n-aria="nav.primary">
+      <a href="index.html" aria-current="page" data-i18n="nav.styles">Styles</a>
+      <a href="studio.html" data-i18n="nav.studio">Studio</a>
+      <a href="thumbs.html" data-i18n="nav.thumbs">Thumbnails</a>
+    </nav>
+    <div class="header-tools">
+      <label class="lang-pick">
+        <svg aria-hidden="true"><use href="#i-globe"/></svg>
+        <span class="sr-only" data-i18n="lang.label">Language</span>
+        <select id="lang-select"></select>
+        <svg class="lang-caret" aria-hidden="true"><use href="#i-chev-d"/></svg>
+      </label>
+      <button class="btn btn-ghost icon-btn theme-toggle" id="theme-toggle" type="button" aria-label="Switch theme">
+        <svg class="when-dark" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="when-light" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <a class="btn btn-ghost gh-link" href="https://github.com/mizcausevic-dev/xplainvid" target="_blank" rel="noopener" aria-label="Source code on GitHub" data-i18n-aria="nav.github">
+        <svg aria-hidden="true"><use href="#i-code"/></svg><span>GitHub</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span data-i18n="hero.eyebrow">Open source · MIT · Runs in your browser</span></p>
+        <h1 id="hero-title"><span data-i18n="hero.title1">Explainer videos</span> <span class="grad" data-i18n="hero.title2">from pure code.</span></h1>
+        <p class="hero-sub" data-i18n="hero.sub">Preview, edit and export MP4 right in your browser. Every frame is a function of time, so renders are deterministic, scriptable and free. $0 render bills.</p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary btn-lg" href="studio.html"><svg aria-hidden="true"><use href="#i-studio"/></svg><span data-i18n="hero.cta">Start in Studio</span></a>
+          <a class="btn btn-lg" href="#library" id="browse-link"><span data-i18n="hero.browse">Browse styles</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
+        </div>
+        <ul class="stats" id="stats">
+          <li class="stat"><svg aria-hidden="true"><use href="#i-spark"/></svg><span id="stat-styles">Styles</span></li>
+          <li class="stat"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span id="stat-collections">8 collections</span></li>
+          <li class="stat"><svg aria-hidden="true"><use href="#i-browser"/></svg><span>16:9 · 9:16 · 1:1</span></li>
+          <li class="stat stat-accent"><span data-i18n="stat.cost">$0 render bills</span></li>
+        </ul>
+      </div>
+
+      <div class="hero-visual">
+        <div class="stage-glow" aria-hidden="true"></div>
+        <figure class="stage-frame" id="hero-frame">
+          <canvas id="hero-canvas" width="960" height="540" role="img" aria-label="Live preview"></canvas>
+          <div class="stage-shimmer" aria-hidden="true"></div>
+          <figcaption class="stage-caption">
+            <span class="stage-coll" id="hero-coll"></span>
+            <span class="stage-name" id="hero-name"></span>
+          </figcaption>
+          <div class="stage-actions">
+            <button class="btn btn-sm stage-btn icon-btn" id="hero-play" type="button" aria-label="Pause">
+              <svg class="i-when-playing" aria-hidden="true"><use href="#i-pause"/></svg>
+              <svg class="i-when-paused" aria-hidden="true"><use href="#i-play"/></svg>
+            </button>
+            <button class="btn btn-sm stage-btn" id="hero-open" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span data-i18n="hero.customize">Customize</span></button>
+          </div>
+          <div class="stage-progress" aria-hidden="true"><span id="hero-progress"></span></div>
+        </figure>
+        <div class="hero-tabs" id="hero-tabs" role="tablist" aria-label="Featured styles" data-i18n-aria="hero.featured"></div>
+      </div>
+
+      <div class="install" id="install">
+        <div class="install-tabs" role="tablist" aria-label="Ways to render" data-i18n-aria="install.label">
+          <button role="tab" id="itab-browser" aria-controls="ipanel-browser" aria-selected="true" tabindex="0" type="button"><svg aria-hidden="true"><use href="#i-browser"/></svg><span data-i18n="install.browser">Browser</span></button>
+          <button role="tab" id="itab-cli" aria-controls="ipanel-cli" aria-selected="false" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-terminal"/></svg><span data-i18n="install.cli">CLI</span></button>
+          <button role="tab" id="itab-skill" aria-controls="ipanel-skill" aria-selected="false" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-spark"/></svg><span data-i18n="install.skill">Claude Code skill</span></button>
+        </div>
+        <div class="install-panel" role="tabpanel" id="ipanel-browser" aria-labelledby="itab-browser">
+          <p data-i18n="install.browserText">Nothing to install. Pick a style, edit the copy, export an MP4.</p>
+          <div class="codeline"><span class="prompt" aria-hidden="true">↗</span><code id="code-browser">studio.html</code>
+            <a class="btn btn-sm btn-primary" href="studio.html"><span data-i18n="install.open">Open Studio</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
+          </div>
+        </div>
+        <div class="install-panel" role="tabpanel" id="ipanel-cli" aria-labelledby="itab-cli" hidden>
+          <p data-i18n="install.cliText">Render headlessly from your terminal, frame-exact and reproducible.</p>
+          <div class="codeline"><span class="prompt" aria-hidden="true">$</span><code id="code-cli">node tools/render.mjs --style &lt;id&gt; --out video.mp4</code>
+            <button class="btn btn-sm copy-btn" type="button" data-copy="code-cli"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-done" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="copy">Copy</span></button>
+          </div>
+        </div>
+        <div class="install-panel" role="tabpanel" id="ipanel-skill" aria-labelledby="itab-skill" hidden>
+          <p data-i18n="install.skillText">Paste this into your coding agent to make videos from a prompt.</p>
+          <div class="codeline codeline-wrap"><span class="prompt" aria-hidden="true">›</span><code id="code-skill">Read skill/xplainvid/SKILL.md, then make me a 12-second explainer video about my product in a fitting XplainVid style and export it to MP4.</code>
+            <button class="btn btn-sm copy-btn" type="button" data-copy="code-skill"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-done" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="copy">Copy</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="library" id="library" aria-labelledby="lib-title" tabindex="-1">
+    <div class="wrap">
+      <div class="lib-head">
+        <div>
+          <h2 id="lib-title" data-i18n="lib.title">The style library</h2>
+          <p class="lib-sub" data-i18n="lib.sub">Hover a card to play it live. Open one to edit every line of copy, switch aspect ratios and export.</p>
+        </div>
+        <button class="btn" id="surprise" type="button"><svg aria-hidden="true"><use href="#i-dice"/></svg><span data-i18n="hero.surprise">Surprise me</span></button>
+      </div>
+
+      <div class="lib-layout">
+        <aside class="sidebar" aria-label="Filter styles" data-i18n-aria="filter.label">
+          <div class="search">
+            <label for="search" class="sr-only" data-i18n="search.label">Search styles</label>
+            <svg class="search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="search" class="input" type="search" autocomplete="off" spellcheck="false" placeholder="Search styles, tags, moods" data-i18n-ph="search.ph" aria-keyshortcuts="/" />
+            <kbd class="search-kbd" aria-hidden="true">/</kbd>
+          </div>
+          <div class="filters" id="filters">
+            <p class="side-label" id="fl-browse" data-i18n="filter.browse">Browse</p>
+            <ul class="filter-list" id="filters-browse" aria-labelledby="fl-browse"></ul>
+            <p class="side-label" id="fl-coll" data-i18n="filter.collections">Collections</p>
+            <ul class="filter-list" id="filters-coll" aria-labelledby="fl-coll"></ul>
+          </div>
+        </aside>
+
+        <div class="lib-main">
+          <div class="toolbar">
+            <p class="count" id="result-count" aria-live="polite" aria-atomic="true"></p>
+            <div class="toolbar-right">
+              <div class="seg" role="group" id="tech-seg" aria-label="Rendering" data-i18n-aria="tech.label">
+                <button type="button" data-tech="all" aria-pressed="true" data-i18n="tech.all">All</button>
+                <button type="button" data-tech="2d" aria-pressed="false">2D</button>
+                <button type="button" data-tech="3d" aria-pressed="false">3D</button>
+              </div>
+              <label class="sort">
+                <span class="sr-only" data-i18n="sort.label">Sort</span>
+                <select id="sort" class="select">
+                  <option value="curated" data-i18n="sort.curated">Curated</option>
+                  <option value="az" data-i18n="sort.az">A to Z</option>
+                  <option value="short" data-i18n="sort.short">Shortest first</option>
+                  <option value="long" data-i18n="sort.long">Longest first</option>
+                </select>
+                <svg class="sort-caret" aria-hidden="true"><use href="#i-chev-d"/></svg>
+              </label>
+            </div>
+          </div>
+          <p class="coll-blurb" id="coll-blurb" hidden></p>
+          <ul class="grid" id="grid" role="list" aria-busy="true">
+            <li class="card card-skeleton" aria-hidden="true"><div class="card-media"></div><div class="card-body"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></div></li>
+            <li class="card card-skeleton" aria-hidden="true"><div class="card-media"></div><div class="card-body"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></div></li>
+            <li class="card card-skeleton" aria-hidden="true"><div class="card-media"></div><div class="card-body"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></div></li>
+          </ul>
+          <div class="empty" id="empty" hidden>
+            <div class="empty-icon" aria-hidden="true"><svg><use href="#i-search"/></svg></div>
+            <h3 data-i18n="empty.title">No styles match your filters</h3>
+            <p data-i18n="empty.body">Try a broader search, another collection, or clear everything.</p>
+            <button class="btn" id="empty-clear" type="button" data-i18n="empty.clear">Clear filters</button>
+          </div>
+          <div class="empty" id="registry-error" role="alert" hidden>
+            <div class="empty-icon is-danger" aria-hidden="true"><svg><use href="#i-warn"/></svg></div>
+            <h3 data-i18n="registry.error">The style library could not be loaded. Reload the page to try again.</h3>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="./" aria-label="XplainVid"><img src="logo.svg" width="26" height="26" alt="" /><span class="wordmark" aria-hidden="true">Xplain<b>Vid</b></span></a>
+      <p data-i18n="footer.tagline">Canvas, WebGL and WebCodecs. Every frame renders on your machine.</p>
+      <p class="credit"><a href="https://github.com/doorlessai/explainer-video" target="_blank" rel="noopener" data-i18n="footer.credit">Inspired by the open-source explainer-video project (MIT)</a></p>
+    </div>
+    <nav class="footer-col" aria-labelledby="ft-product">
+      <h2 id="ft-product" data-i18n="footer.product">Product</h2>
+      <ul>
+        <li><a href="index.html" data-i18n="nav.styles">Styles</a></li>
+        <li><a href="studio.html" data-i18n="footer.studio">Studio</a></li>
+        <li><a href="thumbs.html" data-i18n="footer.thumbs">Thumbnails</a></li>
+      </ul>
+    </nav>
+    <nav class="footer-col" aria-labelledby="ft-res">
+      <h2 id="ft-res" data-i18n="footer.resources">Resources</h2>
+      <ul>
+        <li><a href="skill/xplainvid/SKILL.md" data-i18n="footer.skill">Agent skill</a></li>
+        <li><a href="LICENSE" data-i18n="footer.license">License (MIT)</a></li>
+        <li><a href="https://github.com/mizcausevic-dev/xplainvid" target="_blank" rel="noopener" data-i18n="footer.source">Source code</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="wrap footer-base"><span>© XplainVid contributors · MIT</span><span class="mono">v1.0</span></div>
+</footer>
+
+<dialog class="pv" id="preview" aria-labelledby="pv-title" aria-describedby="pv-tagline">
+  <div class="pv-shell">
+    <header class="pv-head">
+      <div class="pv-heading">
+        <p class="pv-eyebrow"><span id="pv-coll"></span><span class="pv-sep" aria-hidden="true">·</span><span id="pv-pos"></span></p>
+        <h2 id="pv-title">Style</h2>
+      </div>
+      <div class="pv-nav">
+        <button class="btn btn-ghost icon-btn" id="pv-prev" type="button" aria-label="Previous style" data-i18n-aria="modal.prev" aria-keyshortcuts="ArrowLeft"><svg aria-hidden="true"><use href="#i-chev-l"/></svg></button>
+        <button class="btn btn-ghost icon-btn" id="pv-next" type="button" aria-label="Next style" data-i18n-aria="modal.next" aria-keyshortcuts="ArrowRight"><svg aria-hidden="true"><use href="#i-chev-r"/></svg></button>
+        <span class="pv-divider" aria-hidden="true"></span>
+        <button class="btn btn-ghost icon-btn" id="pv-close" type="button" aria-label="Close preview" data-i18n-aria="modal.close" aria-keyshortcuts="Escape"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+    </header>
+
+    <div class="pv-body">
+      <div class="pv-main">
+        <div class="pv-stage" id="pv-stage">
+          <canvas id="pv-canvas" width="960" height="540" role="img" aria-label="Style preview"></canvas>
+          <div class="pv-busy" aria-hidden="true"><span></span></div>
+          <div class="pv-export" id="pv-export" hidden>
+            <div class="pv-export-card" role="status" aria-live="polite">
+              <p class="pv-export-label" id="pv-export-label">Preparing export</p>
+              <div class="pv-export-bar"><span id="pv-export-fill"></span></div>
+              <button class="btn btn-sm" id="pv-export-cancel" type="button" data-i18n="act.cancel">Cancel</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pv-controls">
+          <button class="btn icon-btn pv-play" id="pv-play" type="button" aria-label="Pause" aria-keyshortcuts="Space">
+            <svg class="i-when-playing" aria-hidden="true"><use href="#i-pause"/></svg>
+            <svg class="i-when-paused" aria-hidden="true"><use href="#i-play"/></svg>
+          </button>
+          <span class="pv-time mono" id="pv-time" aria-hidden="true">0:00</span>
+          <input class="pv-scrub" id="pv-scrub" type="range" min="0" max="10" step="0.01" value="0" aria-label="Seek" data-i18n-aria="modal.seek" />
+          <span class="pv-time mono" id="pv-dur" aria-hidden="true">0:00</span>
+          <div class="seg pv-aspect" id="pv-aspect" role="group" aria-label="Aspect ratio" data-i18n-aria="modal.aspect">
+            <button type="button" data-aspect="16:9" aria-pressed="true">16:9</button>
+            <button type="button" data-aspect="9:16" aria-pressed="false">9:16</button>
+            <button type="button" data-aspect="1:1" aria-pressed="false">1:1</button>
+          </div>
+          <button class="btn icon-btn" id="pv-sound" type="button" aria-pressed="false" aria-label="Play sound">
+            <svg class="i-when-on" aria-hidden="true"><use href="#i-sound"/></svg>
+            <svg class="i-when-off" aria-hidden="true"><use href="#i-mute"/></svg>
+          </button>
+        </div>
+
+        <div class="pv-info">
+          <p class="pv-tagline" id="pv-tagline"></p>
+          <div class="pv-facts">
+            <dl class="pv-dl">
+              <div><dt data-i18n="modal.tech">Rendering</dt><dd id="pv-tech"></dd></div>
+              <div><dt data-i18n="modal.duration">Length</dt><dd id="pv-duration"></dd></div>
+              <div><dt data-i18n="modal.mood">Mood</dt><dd id="pv-mood"></dd></div>
+            </dl>
+            <div class="pv-palette-wrap">
+              <p class="pv-label" data-i18n="modal.palette">Palette</p>
+              <ul class="pv-palette" id="pv-palette"></ul>
+            </div>
+          </div>
+          <div class="pv-best">
+            <p class="pv-label" data-i18n="modal.bestFor">Best for</p>
+            <ul class="pv-bestfor" id="pv-bestfor"></ul>
+          </div>
+        </div>
+      </div>
+
+      <aside class="pv-side" aria-labelledby="pv-cust-title">
+        <div class="pv-side-head">
+          <h3 id="pv-cust-title"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span data-i18n="modal.customize">Customize</span></h3>
+          <button class="btn btn-ghost btn-sm" id="pv-reset" type="button" disabled><svg aria-hidden="true"><use href="#i-reset"/></svg><span data-i18n="modal.reset">Reset</span></button>
+        </div>
+        <form class="pv-fields" id="pv-fields" novalidate></form>
+        <div class="pv-actions" role="group" aria-label="Actions" data-i18n-aria="modal.actions">
+          <button class="btn btn-primary pv-export-btn" id="act-export" type="button"><svg aria-hidden="true"><use href="#i-film"/></svg><span data-i18n="act.export">Export MP4</span></button>
+          <div class="pv-actions-grid">
+            <button class="btn btn-sm" id="act-prompt" type="button"><svg aria-hidden="true"><use href="#i-copy"/></svg><span data-i18n="act.copyPrompt">Copy prompt</span></button>
+            <button class="btn btn-sm" id="act-link" type="button"><svg aria-hidden="true"><use href="#i-link"/></svg><span data-i18n="act.copyLink">Copy share link</span></button>
+            <a class="btn btn-sm" id="act-studio" href="studio.html"><svg aria-hidden="true"><use href="#i-studio"/></svg><span data-i18n="act.studio">Open in Studio</span></a>
+            <button class="btn btn-sm" id="act-png" type="button"><svg aria-hidden="true"><use href="#i-image"/></svg><span data-i18n="act.png">Download PNG</span></button>
+          </div>
+          <p class="pv-keys" data-i18n="modal.keys">Space play · ← → switch style · Esc close</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast-host" id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>
