@@ -3,3 +3,7 @@ tests/out/
 out/
 .DS_Store
 *.log
+
+# QA screenshots
+/*.png
+!/og-cover.png
