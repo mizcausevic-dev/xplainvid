@@ -4,7 +4,11 @@
 
 import lib from './lib.js';
 
-export const ASPECTS = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080] };
+// Null-prototype + frozen: a lookup like ASPECTS['constructor'] or ASPECTS['__proto__'] is undefined, so untrusted
+// aspect strings from URLs, share links or project files can never pass as a valid aspect.
+export const ASPECTS = Object.freeze(Object.assign(Object.create(null), { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080] }));
+/** True only for a supported aspect name ('16:9', '9:16', '1:1'). */
+export const isAspect = (a) => typeof a === 'string' && Object.hasOwn(ASPECTS, a);
 export const FPS = 30;
 
 // ---------- fonts ----------
@@ -25,8 +29,10 @@ export function loadFonts() {
 /** Merge user payload over defaults, coercing by field type and enforcing limits. Never trusts input. */
 export function resolvePayload(style, input = {}) {
   const out = structuredClone(style.defaults || {});
+  // Decoded share-link payloads can be any JSON value (string, number, array, null): only own keys of a plain object count.
+  if (!input || typeof input !== 'object' || Array.isArray(input)) input = {};
   for (const f of style.fields || []) {
-    if (!(f.key in (input || {}))) continue;
+    if (!Object.hasOwn(input, f.key)) continue;
     const v = input[f.key];
     if (f.type === 'number') { const n = Number(v); if (Number.isFinite(n)) out[f.key] = lib.clamp(n, f.min ?? -1e15, f.max ?? 1e15); }
     else if (f.type === 'list') { if (Array.isArray(v)) out[f.key] = v.slice(0, f.max ?? 8).map((s) => String(s ?? '').slice(0, f.maxLen ?? 80)); }
@@ -66,7 +72,7 @@ function getRenderer() {
     sharedRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     sharedRenderer.setPixelRatio(1);
     sharedRenderer.shadowMap.enabled = true;
-    sharedRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    sharedRenderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap was removed from three (r18x) and only logs a fallback warning
   }
   return sharedRenderer;
 }
@@ -88,7 +94,7 @@ function disposeScene(scene) {
  */
 export class Stage {
   constructor(canvas, { aspect = '16:9', scale = 0.5 } = {}) {
-    this.canvas = canvas; this.aspect = ASPECTS[aspect] ? aspect : '16:9'; this.scale = scale;
+    this.canvas = canvas; this.aspect = isAspect(aspect) ? aspect : '16:9'; this.scale = scale;
     this.g = canvas.getContext('2d', { alpha: false });
     this.style = null; this.inst = null; this.payload = null; this.error = null; this.lastT = 0;
     this._size();
@@ -103,7 +109,7 @@ export class Stage {
   }
   async load(style, payload = {}, aspect = this.aspect) {
     this.dispose();
-    this.style = style; this.aspect = ASPECTS[aspect] ? aspect : this.aspect; this._size();
+    this.style = style; this.aspect = isAspect(aspect) ? aspect : this.aspect; this._size();
     this.payload = resolvePayload(style, payload); this.error = null;
     await loadFonts();
     const ctx = { W: this.W, H: this.H, aspect: this.aspect, portrait: this.H > this.W, p: this.payload, lib, safe: lib.safeArea(this.W, this.H), duration: style.duration };
@@ -148,7 +154,10 @@ export class Stage {
         this.inst.update?.(T, { W, H });
       }
       g.setTransform(scale, 0, 0, scale, 0, 0);
+      // The current path survives save/restore: clear it so no frame depends on the previous one.
+      g.beginPath();
       if (this.inst.draw) { g.save(); this.inst.draw(g, T); g.restore(); }
+      g.beginPath();
     } catch (e) {
       if (!this.error) console.error(`[xplainvid] render failed for ${this.style.id} @${t}:`, e);
       this.error = e; this._drawError();

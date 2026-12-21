@@ -59,7 +59,8 @@ export function canvasTexture(w, h, draw) {
   const canvas = makeCanvas(w, h), g = canvas.getContext('2d');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
-  const redraw = (t) => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); draw(g, w, h, t); texture.needsUpdate = true; };
+  // save/restore isolates 2D state (lineCap, dash, font...) so a frame never depends on the previous one.
+  const redraw = (t) => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.beginPath(); g.save(); draw(g, w, h, t); g.restore(); texture.needsUpdate = true; };
   redraw(0);
   return { texture, canvas, g, redraw };
 }

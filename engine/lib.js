@@ -203,7 +203,10 @@ export function fitParagraph(g, text, maxW, maxH, max = 96, min = 12, weight = 7
 export function balanceLines(g, text, maxW) {
   const base = wrapLines(g, text, maxW);
   if (base.length < 2) return base;
-  let lo = maxW * 0.4, hi = maxW, out = base;
+  // Never narrow below the widest word, or wrapLines would hard-break it ("SKETC / H").
+  const widest = Math.max(...String(text ?? '').split(/\s+/).filter(Boolean).map((w) => g.measureText(w).width));
+  let lo = Math.max(maxW * 0.4, widest), hi = maxW, out = base;
+  if (lo >= hi) return base;
   for (let i = 0; i < 12; i++) {
     const mid = (lo + hi) / 2, l = wrapLines(g, text, mid);
     if (l.length === base.length) { hi = mid; out = l; } else lo = mid;

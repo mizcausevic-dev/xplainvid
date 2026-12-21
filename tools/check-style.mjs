@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Headless style QA: renders each style in real Chromium and checks it.
-//   node tools/check-style.mjs <id...> | --collection <id> | --all  [--aspects 16:9,9:16] [--frames 6] [--scale 0.4] [--out tests/out] [--no-sheet]
+//   node tools/check-style.mjs <id...> | --collection <id> | --all  [--aspects 16:9,9:16,1:1] [--frames 6] [--scale 0.4] [--out tests/out] [--no-sheet]
 // Checks: contract metadata, banned nondeterminism APIs in source, setup/render errors, console errors,
-// blank frames, frame-to-frame motion, determinism (same t => same pixels), render cost.
+// blank frames, frame-to-frame motion, determinism (same t => same pixels, all frames re-rendered in reverse order), render cost.
 // Writes a contact sheet PNG per style+aspect to --out so you can LOOK at the result.
 import { chromium } from './pw.mjs';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
@@ -14,7 +14,7 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const flags = new Set(argv.filter((a) => a.startsWith('--')));
-const aspects = opt('--aspects', '16:9,9:16').split(',');
+const aspects = opt('--aspects', '16:9,9:16,1:1').split(',');
 const FRAMES = Number(opt('--frames', 6));
 const SCALE = Number(opt('--scale', 0.4));
 const OUT = resolve(ROOT, opt('--out', 'tests/out'));
@@ -88,9 +88,9 @@ for (const id of ids) {
         const x = 8 + (i % cols) * (tw + 8), y = 8 + Math.floor(i / cols) * (th + 30);
         sg.drawImage(c, x, y, tw, th); sg.fillStyle = '#ddd'; sg.font = '600 16px monospace'; sg.fillText(`t=${times[i]}s`, x, y + th + 20);
       }
-      // determinism: re-render first and middle frames after others
+      // determinism: re-render EVERY frame in reverse order (catches state carried from later frames)
       const det = [];
-      for (const i of [0, Math.floor(times.length / 2)]) { window.XV.renderAt(times[i]); det.push(hash().h === frames[i].h); }
+      for (let i = times.length - 1; i >= 0; i--) { window.XV.renderAt(times[i]); det.push(hash().h === frames[i].h); }
       // render beyond bounds must not throw
       const e2 = window.XV.renderAt(d + 5); if (e2) errors.push('t>duration: ' + e2);
       const e3 = window.XV.renderAt(-1); if (e3) errors.push('t<0: ' + e3);

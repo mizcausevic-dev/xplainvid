@@ -44,18 +44,18 @@ max-length strings, long single words, lists of 1..max items, numbers at min and
 
 `ctx = { W, H, aspect, portrait, p, lib, safe, duration }` plus for 3D `{ THREE, kit, renderer }`.
 
-- Logical canvas is **1920x1080** (16:9) or **1080x1920** (9:16), sometimes **1080x1080** (1:1). Always draw in logical units;
+- Logical canvas is **1920x1080** (16:9) or **1080x1920** (9:16), or **1080x1080** (1:1, always offered: square is NOT portrait, give it its own layout). Always draw in logical units;
   the engine scales. Design a real layout for portrait (stack vertically, bigger type), not a squished landscape.
 - `safe` = `{x, y, w, h}`: keep key text inside it (portrait reserves space for platform UI at the bottom).
 - `p` = resolved payload (defaults merged with user input).
 - Build geometry, caches, offscreen canvases here. Setup runs again whenever payload or aspect changes.
 
 Return an object:
-- `draw(g, t)` — 2D painter for the whole frame (2D styles) or the overlay on top of the 3D render (3D styles).
+- `draw(g, t)`: 2D painter for the whole frame (2D styles) or the overlay on top of the 3D render (3D styles).
   For 2D styles you must paint the full background every frame.
-- `update(t)` — 3D only: pose the scene for time t (camera, objects, canvas textures).
-- `scene`, `camera` — 3D only. The engine renders them through the shared renderer and composites below `draw`.
-- `dispose()` — optional extra cleanup (scene geometry/material/texture disposal is automatic).
+- `update(t)`: 3D only: pose the scene for time t (camera, objects, canvas textures).
+- `scene`, `camera`: 3D only. The engine renders them through the shared renderer and composites below `draw`.
+- `dispose()`: optional extra cleanup (scene geometry/material/texture disposal is automatic).
 
 ## Hard rules (the QA harness enforces most of them)
 
@@ -107,6 +107,6 @@ materials `matte plastic metal glass glow`, `roundedBox(w,h,d,r)`, `mesh(geo, ma
 node tools/check-style.mjs <id> [<id>...]        # or --collection <id> / --all
 ```
 Renders 6 frames per aspect in headless Chromium, checks errors, blank frames, motion, determinism, cost,
-and writes contact sheets to `tests/out/<id>__16x9.png` and `__9x16.png`. **Open the PNGs and look at them.**
+and writes contact sheets to `tests/out/<id>__16x9.png`, `__9x16.png` and `__1x1.png`; all three must look polished. **Open the PNGs and look at them.**
 A style is done only when it passes AND both contact sheets look polished: no clipped or overlapping text,
 balanced composition in both aspects, legible type at thumbnail size, a strong final frame.
