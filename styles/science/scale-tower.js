@@ -1,6 +1,7 @@
-// Scale Tower: a stack of money (or any unit) grows into a tower beside a person, a car and a generic city.
-// The camera rises up the tower on a logarithmic climb, passing height markers for generic landmarks,
-// while a live altitude ruler tracks the climb. Ends on a top-down shot with the total.
+// Scale Tower: a stack of money (or any unit) towers beside a person, a car and a generic city.
+// The stack is drawn with its real footprint (default: one $100 bill wide). The camera rises on a logarithmic
+// climb past height markers for generic landmarks while an altitude ruler and a running total track the climb
+// (both from the same altitude, so they always agree). Ends looking down onto the top bill with the total.
 export default {
   id: 'scale-tower',
   title: 'Scale Tower',
@@ -19,6 +20,7 @@ export default {
     { key: 'prefix', label: 'Total prefix', type: 'text', max: 3 },
     { key: 'total', label: 'Total amount', type: 'number', min: 1, max: 1e15 },
     { key: 'height', label: 'Stack height (m)', type: 'number', min: 3, max: 20000 },
+    { key: 'width', label: 'Stack width (m)', type: 'number', min: 0.05, max: 100 },
     { key: 'landmarks', label: 'Landmarks (person, building, mast, tower)', type: 'list', max: 4, maxLen: 24 },
     { key: 'h1', label: 'Landmark 1 height (m)', type: 'number', min: 0.5, max: 20000 },
     { key: 'h2', label: 'Landmark 2 height (m)', type: 'number', min: 0.5, max: 20000 },
@@ -28,15 +30,16 @@ export default {
   ],
   defaults: {
     title: 'What does a billion look like?',
-    unit: 'in $100 bills',
+    unit: 'in one stack of $100 bills',
     prefix: '$',
     total: 1000000000,
     height: 1090,
+    width: 0.156,
     landmarks: ['Person', 'Ten-storey block', 'Radio mast', 'Tallest skyscraper'],
     h1: 1.8, h2: 32, h3: 300, h4: 828,
     accent: '#f2c14e',
   },
-  prompt: 'Make a 14-second Scale Tower video asking "{title}": a stack of {prefix}{total} {unit} rises {height} m; the camera climbs past {landmarks} and ends on a top-down shot with the total.',
+  prompt: 'Make a 14-second Scale Tower video asking "{title}": a stack of {prefix}{total} {unit}, {width} m wide, rises {height} m; the camera climbs past {landmarks} and ends on a top-down shot with the total.',
   sfx: () => [{ t: 0.3, id: 'thud' }, { t: 1.4, id: 'riser' }, { t: 4, id: 'tick' }, { t: 7, id: 'tick' }, { t: 9.5, id: 'tick' }, { t: 11.4, id: 'whoosh' }, { t: 12.3, id: 'impact' }],
 
   setup({ W, H, portrait, p, lib, safe, THREE, kit, renderer }) {
@@ -87,51 +90,57 @@ export default {
     scene.add(city);
 
     // ---------- the tower of stacked units ----------
-    const TW = 3;
-    const billTex = kit.canvasTexture(256, 256, (g, w, h) => {
-      for (let L = 0; L < 4; L++) {
-        const y0 = L * 64;
-        for (let c = 0; c < 4; c++) {
-          const x0 = c * 64;
-          g.fillStyle = mixColor(BILL, '#e9efe2', 0.12 + ((L + c) % 2) * 0.1); g.fillRect(x0, y0, 64, 64);
-          g.strokeStyle = rgba('#3c5a3a', 0.35); g.lineWidth = 1;
-          for (let k = 4; k < 64; k += 3) { g.beginPath(); g.moveTo(x0 + 2, y0 + k); g.lineTo(x0 + 62, y0 + k + ((k * 13) % 3 - 1) * 0.4); g.stroke(); }
-          g.fillStyle = A; g.fillRect(x0 + 27, y0 + 2, 10, 60);
-          g.fillStyle = rgba('#000', 0.25); g.fillRect(x0 + 62, y0, 2, 64); g.fillRect(x0, y0 + 62, 64, 2);
-        }
+    // The footprint is real: by default one $100 bill (156 x 66 mm), so the stack is drawn exactly one bill wide.
+    // Its depth keeps a bill's proportions. When the camera is far away the mesh is widened just enough to stay
+    // a few pixels wide on screen (like a map drawing a road wider than it is); near shots are true to scale.
+    const TW = clamp(Number(p.width) || 0.156, 0.05, 100), TD = TW * (66.3 / 156), R0 = Math.max(TW, TD) / 2;
+    const ROW = 0.109;   // one texture row = 10 bundles of 100 bills (10.9 mm each)
+    const stackTex = (strap) => kit.canvasTexture(64, 256, (g, w, h) => {
+      for (let r = 0; r < 4; r++) for (let b = 0; b < 10; b++) {
+        const y0 = r * 64 + b * 6.4;
+        g.fillStyle = mixColor(BILL, '#e9efe2', 0.14 + ((b + r) % 2) * 0.08); g.fillRect(0, y0, w, 6.4);
+        g.fillStyle = rgba('#3c5a3a', 0.28); g.fillRect(0, y0 + 2.2, w, 0.8); g.fillRect(0, y0 + 4.4, w, 0.8);
+        g.fillStyle = rgba('#000', 0.22); g.fillRect(0, y0 + 5.6, w, 0.8);
+        if (strap) { g.fillStyle = A; g.fillRect(w * 0.41, y0 + 0.6, w * 0.18, 5); }
       }
+      g.fillStyle = rgba('#000', 0.2); g.fillRect(0, 0, 2, h); g.fillRect(w - 2, 0, 2, h);
     });
-    billTex.texture.wrapS = billTex.texture.wrapT = THREE.RepeatWrapping; billTex.texture.repeat.set(1, TOP / TW);
-    const topTex = kit.canvasTexture(256, 256, (g, w, h) => {
+    const longTex = stackTex(true), endTex = stackTex(false);
+    for (const tx of [longTex, endTex]) { tx.texture.wrapS = tx.texture.wrapT = THREE.RepeatWrapping; tx.texture.repeat.set(1, TOP / (ROW * 4)); }
+    const topTex = kit.canvasTexture(312, 132, (g, w, h) => {   // the top bill, seen face-on (generic design)
       g.fillStyle = mixColor(BILL, '#f1f4ec', 0.45); g.fillRect(0, 0, w, h);
-      for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) {
-        g.fillStyle = mixColor(BILL, '#f1f4ec', 0.25 + ((r + c) % 2) * 0.1); g.fillRect(c * 128 + 4, r * 64 + 4, 120, 56);
-        g.fillStyle = rgba('#2f4a2e', 0.5); g.beginPath(); g.ellipse(c * 128 + 64, r * 64 + 32, 14, 18, 0, 0, TAU); g.fill();
-        g.fillStyle = A; g.fillRect(c * 128 + 56, r * 64 + 4, 16, 56);
-      }
+      g.strokeStyle = rgba('#2f4a2e', 0.55); g.lineWidth = 3; g.strokeRect(8, 8, w - 16, h - 16);
+      g.fillStyle = rgba('#2f4a2e', 0.45); g.beginPath(); g.ellipse(w * 0.3, h / 2, 26, 34, 0, 0, TAU); g.fill();
+      g.beginPath(); g.ellipse(w * 0.78, h / 2, 16, 16, 0, 0, TAU); g.fill();
+      g.fillStyle = A; g.fillRect(w * 0.44, 0, w * 0.12, h);
     });
-    const sideMat = kit.matte('#e2e8dc', { map: billTex.texture, roughness: 0.9 }), topMat = kit.matte('#ffffff', { map: topTex.texture, roughness: 0.9 });
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(TW, 1, TW), [sideMat, sideMat, topMat, topMat, sideMat, sideMat]);
+    const longMat = kit.matte('#e2e8dc', { map: longTex.texture, roughness: 0.9 }), endMat = kit.matte('#e2e8dc', { map: endTex.texture, roughness: 0.9 });
+    const topMat = kit.matte('#ffffff', { map: topTex.texture, roughness: 0.9 });
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [endMat, endMat, topMat, topMat, longMat, longMat]);
     scene.add(tower);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(TW + 0.16, 0.06 + TOP * 0.0008, TW + 0.16), kit.glow(A, 1.2)); scene.add(cap);
-    const capRing = new THREE.Mesh(new THREE.TorusGeometry(TW * 1.2, 0.05 + TOP * 0.0012, 8, 64), new THREE.MeshBasicMaterial({ color: A, transparent: true, opacity: 0 })); capRing.rotation.x = Math.PI / 2; scene.add(capRing);
-    // contact shadow + pallet
-    const pallet = new THREE.Mesh(new THREE.BoxGeometry(TW + 0.3, 0.14, TW + 0.3), kit.matte('#a67c52')); pallet.position.y = 0.07; scene.add(pallet);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), kit.glow(A, 1.2)); scene.add(cap);
+    const capRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 8, 64), new THREE.MeshBasicMaterial({ color: A, transparent: true, opacity: 0 })); capRing.rotation.x = Math.PI / 2; scene.add(capRing);
     const aoTex = kit.canvasTexture(128, 128, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(30,25,20,.55)'); gr.addColorStop(1, 'rgba(30,25,20,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
     const ao = (sz, x, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), new THREE.MeshBasicMaterial({ map: aoTex.texture, transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.02, z); scene.add(m); return m; };
-    ao(TW * 2.6, 0, 0);
-    // loose bundles at the base (instanced)
-    const nLoose = 14, loose = new THREE.InstancedMesh(kit.roundedBox(0.5, 0.11, 0.24, 0.02, 2), kit.matte(mixColor(BILL, '#e9efe2', 0.35)), nLoose);
+    ao(R0 * 6 + 0.2, 0, 0);
+
+    // ---------- human-scale props, placed relative to the opening camera direction ----------
+    const az0 = lerp(0.25, 1.35, Math.log(1.6) / Math.log(Math.max(TOP, 2))), dx = Math.cos(az0), dz = Math.sin(az0), px0 = -dz, pz0 = dx;
+    const at = (fw, side) => [dx * fw + px0 * side, dz * fw + pz0 * side];
+    // loose bundles of 100 bills at true size beside the base (instanced), and one that drops onto the pile
+    const BW = 0.156, BH = 0.0109, BD = 0.0663;
+    const [lX, lZ] = at(R0 + 0.12, R0 + 0.22);
+    const nLoose = 9, loose = new THREE.InstancedMesh(kit.roundedBox(BW, BH, BD, 0.002, 2), kit.matte(mixColor(BILL, '#e9efe2', 0.35)), nLoose);
     for (let i = 0; i < nLoose; i++) {
-      const lay = Math.floor(i / 5), k = i % 5;
-      m4.compose(new THREE.Vector3(2.4 + (k % 3) * 0.26 - lay * 0.05, 0.055 + lay * 0.11, 1.4 + Math.floor(k / 3) * 0.55), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.57 + (k - 2) * 0.12 + lay * 0.3), new THREE.Vector3(1, 1, 1));
+      const lay = Math.floor(i / 3), k = i % 3;
+      m4.compose(new THREE.Vector3(lX + (k - 1) * 0.07 * dz, BH / 2 + lay * BH, lZ + (k - 1) * 0.07 * -dx), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -az0 + (k - 1) * 0.08 + lay * 0.25), new THREE.Vector3(1, 1, 1));
       loose.setMatrixAt(i, m4);
     }
     scene.add(loose);
-    const dropper = new THREE.Mesh(kit.roundedBox(0.5, 0.11, 0.24, 0.02, 2), kit.matte(mixColor(BILL, '#e9efe2', 0.3))); scene.add(dropper);
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.115, 0.245), kit.matte(A)); dropper.add(strap);
+    const dropper = new THREE.Mesh(kit.roundedBox(BW, BH, BD, 0.002, 2), kit.matte(mixColor(BILL, '#e9efe2', 0.3))); scene.add(dropper);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, BH * 1.06, BD * 1.02), kit.matte(A)); dropper.add(strap);
+    ao(0.5, lX, lZ);
 
-    // ---------- human-scale props ----------
     const skin = kit.matte('#3d4a5c'), coat = kit.matte('#e4572e');
     const person = new THREE.Group();
     const hp = LM.find((l) => l.i === 0)?.h || 1.8, ps = hp / 1.8;
@@ -141,15 +150,13 @@ export default {
       const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.62, 4, 8), skin); leg.position.set(s * 0.1, 0.42, 0); person.add(leg);
       const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.5, 4, 8), coat); arm.position.set(s * 0.27, 1.1, 0); arm.rotation.z = s * 0.12; person.add(arm);
     }
-    const az0 = lerp(0.25, 1.35, Math.log(1.6) / Math.log(Math.max(TOP, 2))), dx = Math.cos(az0), dz = Math.sin(az0), px0 = -dz, pz0 = dx;
-    const at = (fw, side) => [dx * fw + px0 * side, dz * fw + pz0 * side];
-    const [pX, pZ] = at(3.2, 2.1);
-    person.scale.setScalar(ps); person.position.set(pX, 0, pZ); person.rotation.y = -az0 + Math.PI / 2 - 0.5; scene.add(person); ao(1.2, pX, pZ);
+    const [pX, pZ] = at(R0 + 0.5, -(R0 + 0.75));
+    person.scale.setScalar(ps); person.position.set(pX, 0, pZ); person.rotation.y = -az0 + Math.PI / 2 + 0.35; scene.add(person); ao(1.2, pX, pZ);
     const car = new THREE.Group();
     const carBody = new THREE.Mesh(kit.roundedBox(4.2, 0.8, 1.8, 0.2, 3), kit.plastic('#2f6fb3')); carBody.position.y = 0.65; car.add(carBody);
     const cab = new THREE.Mesh(kit.roundedBox(2.2, 0.62, 1.6, 0.22, 3), kit.plastic('#1b2533', { roughness: 0.15 })); cab.position.set(-0.2, 1.3, 0); car.add(cab);
     for (const [x, z] of [[-1.35, 0.9], [1.35, 0.9], [-1.35, -0.9], [1.35, -0.9]]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 20), kit.matte('#1a1a1a')); wh.rotation.x = Math.PI / 2; wh.position.set(x, 0.36, z); car.add(wh); }
-    const [cX, cZ] = at(1.2, -5.2);
+    const [cX, cZ] = at(-(R0 + 10), -(R0 + 5.5));
     car.position.set(cX, 0, cZ); car.rotation.y = -az0 + 0.25; scene.add(car); ao(5.5, cX, cZ);
 
     // ---------- landmarks (generic) ----------
@@ -177,29 +184,40 @@ export default {
       return { ...l, x, z };
     });
     if (LM[0] && LM[0].i === 0) placed.unshift({ ...LM[0], x: pX, z: pZ });
-    // height marker rings around the tower
+    // height marker collars around the tower (sized per frame so they read at any distance)
     const markers = LM.map((l) => {
-      const ring = new THREE.Mesh(new THREE.BoxGeometry(TW + 0.5, Math.max(0.04, l.h * 0.004), TW + 0.5), new THREE.MeshBasicMaterial({ color: A, transparent: true, opacity: 0 }));
+      const ring = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: A, transparent: true, opacity: 0 }));
       ring.position.y = Math.min(l.h, TOP); scene.add(ring); return ring;
     });
 
-    // ---------- camera: logarithmic climb, then a top-down finale ----------
-    const y0 = 1.6, climb = [1.5, 11.2];
-    const camY = (t) => Math.exp(lerp(Math.log(y0), Math.log(TOP * 0.98), ease.inOutSine(seg(t, climb[0], climb[1]))));
-    const look = new THREE.Vector3(), cpos = new THREE.Vector3();
+    // ---------- camera: logarithmic climb, then a dive onto the top of the stack ----------
+    const y0 = 1.6, climb = [1.5, 11.0], d0 = (portrait ? 5.6 : 4.6) + R0 * 4;
+    const camY = (t) => Math.exp(lerp(Math.log(y0), Math.log(TOP), ease.inOutSine(seg(t, climb[0], climb[1]))));
+    const look = new THREE.Vector3(), cpos = new THREE.Vector3(), topPt = new THREE.Vector3(0, TOP, 0);
+    const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), lk1 = new THREE.Vector3();
+    const tanF = Math.tan((camera.fov * Math.PI) / 360), wpp = (dist) => (2 * dist * tanF) / H;   // world units per screen pixel
+    const foot = (TW + TD) / 2;
+    const vis = { sv: 1, hd: 1 };
+    const hd = 0.75 + R0 * 7;
     const pose = (t) => {
       const y = camY(t), az = azOf(y) + Math.sin(t * 0.4) * 0.03;
-      const d = (portrait ? 9.5 : 8.5) + y * (portrait ? 0.4 : 0.32);
+      const d = d0 + y * (portrait ? 0.4 : 0.32);
       cpos.set(Math.cos(az) * d, y + 0.4 + y * 0.06, Math.sin(az) * d);
       look.set(0, y * (t < climb[0] ? 0.75 : 0.82) + 0.6, 0);
       const fin = seg(t, 11.0, 12.8, ease.inOutCubic);
       if (fin > 0) {
-        const hd = 6 + TOP * 0.016, hh = hd * 2, fa = az + 0.6 + 0.15 * seg(t, 12.8, 14);
-        const tp = new THREE.Vector3(Math.cos(fa) * hd, TOP + hh, Math.sin(fa) * hd);
-        cpos.lerp(tp, fin); look.lerp(new THREE.Vector3(0, TOP + hd * (portrait ? 0.12 : 0.22), 0), fin);
+        // direction blends, distance to the top shrinks logarithmically: a smooth dive onto the top bill
+        const fa = az + 0.6 + 0.15 * seg(t, 12.8, 14);
+        v0.copy(cpos).sub(topPt); v1.set(Math.cos(fa) * hd * 0.8, hd * 1.5, Math.sin(fa) * hd * 0.8);
+        const r0 = v0.length(), r1 = v1.length();
+        v0.normalize().lerp(v1.normalize(), fin).normalize().multiplyScalar(Math.exp(lerp(Math.log(r0), Math.log(r1), fin)));
+        cpos.copy(topPt).add(v0);
+        lk1.set(0, TOP + hd * (portrait ? 0.45 : 0.35), 0); look.lerp(lk1, fin);
       }
       camera.position.copy(cpos); camera.lookAt(look);
-      camera.near = clamp(Math.min(cpos.y, Math.hypot(cpos.x, cpos.y - TOP, cpos.z)) * 0.02, 0.05, 20); camera.far = Math.max(3000, cpos.y * 30); camera.updateProjectionMatrix();
+      const hz = Math.hypot(cpos.x, cpos.z);
+      vis.hz = hz; vis.sv = Math.max(1, (5 * wpp(Math.hypot(hz, cpos.y - clamp(cpos.y, 0, TOP)))) / foot);
+      camera.near = clamp(Math.min(cpos.y, Math.hypot(hz, cpos.y - TOP)) * 0.02, 0.02, 20); camera.far = Math.max(3000, cpos.y * 30); camera.updateProjectionMatrix();
       scene.fog.near = 30 + cpos.y * 1.2; scene.fog.far = Math.min(500 + cpos.y * 7, 19000); scene.fog.near = Math.min(scene.fog.near, scene.fog.far * 0.5);
     };
 
@@ -218,24 +236,33 @@ export default {
       scene, camera,
       update(t) {
         pose(t);
-        tower.scale.y = TOP; tower.position.y = TOP / 2 + 0.14; cap.position.y = TOP + 0.14;
-        const pk = seg(t, 12.2, 13.6); capRing.position.y = TOP + 0.2; capRing.scale.setScalar(1 + pk * 2.5); capRing.material.opacity = pk > 0 && pk < 1 ? 0.8 * (1 - pk) : 0;
+        const sv = vis.sv;
+        tower.scale.set(TW * sv, TOP, TD * sv); tower.position.y = TOP / 2;
+        const capH = Math.max(BH, 0.004 * sv);
+        cap.scale.set(TW * sv * 1.08, capH, TD * sv * 1.08); cap.position.y = TOP - capH / 2 - 0.002;
+        const pk = seg(t, 12.2, 13.6); capRing.position.y = TOP; capRing.scale.setScalar(R0 * sv * 1.6 * (1 + pk * 2.5)); capRing.material.opacity = pk > 0 && pk < 1 ? 0.8 * (1 - pk) : 0;
         const dk = seg(t, 0.15, 0.75, ease.outBounce);
-        dropper.position.set(2.35, lerp(4.5, 0.055 + 3 * 0.11, dk), 0.85); dropper.rotation.set(0, 1.4 + (1 - dk) * 1.2, (1 - dk) * 0.5);
-        markers.forEach((m, i) => { const l = LM[i], k = seg(Math.log(camY(t) + 0.01), Math.log(Math.min(l.h, TOP)) - 0.25, Math.log(Math.min(l.h, TOP)) + 0.05); m.material.opacity = 0.9 * k; });
+        dropper.position.set(lX, lerp(0.9, BH * 3 + BH / 2, dk), lZ); dropper.rotation.set(0, -az0 + 0.1 + (1 - dk) * 1.2, (1 - dk) * 0.5);
+        const cy = camY(t);
+        markers.forEach((m, i) => {
+          const l = LM[i], mh = Math.min(l.h, TOP), k = seg(Math.log(cy + 0.01), Math.log(mh) - 0.25, Math.log(mh) + 0.05);
+          const w = wpp(Math.hypot(vis.hz, camera.position.y - mh)), svm = Math.max(1, (4 * w) / foot);
+          m.scale.set(TW * svm + 16 * w, 3 * w, TD * svm + 16 * w); m.material.opacity = 0.9 * k;
+        });
       },
       draw(g, t) {
-        const W2 = W, cy = camY(t), fin = seg(t, 11.6, 12.6, ease.outCubic);
+        const W2 = W, cy = camY(t);
+        const out = seg(t, 10.6, 11.1, ease.inCubic), fin = seg(t, 11.2, 12.1, ease.outCubic);
         // soft top scrim for type
         const sc = g.createLinearGradient(0, 0, 0, H * 0.3); sc.addColorStop(0, 'rgba(244,239,230,.75)'); sc.addColorStop(1, 'rgba(244,239,230,0)'); g.fillStyle = sc; g.fillRect(0, 0, W, H * 0.3);
 
         // ---------- title ----------
-        const tk = seg(t, 0.1, 0.9, ease.outCubic) * (1 - seg(t, 10.6, 11.3));
+        const tk = seg(t, 0.1, 0.9, ease.outCubic) * (1 - seg(t, 10.6, 11.2));
         head.lines.forEach((ln, i) => text(g, ln, safe.x, safe.y + head.size * 0.85 + i * head.lineHeight, { size: head.size, weight: 800, color: INK, tracking: -head.size * 0.025, alpha: tk }));
         if (unitLine) text(g, unitLine.toUpperCase(), safe.x, safe.y + head.size * 0.85 + head.lines.length * head.lineHeight + 8, { size: portrait ? 32 : 26, weight: 700, family: 'mono', color: shade(INK, 0.3), tracking: 3, alpha: tk, maxW: portrait ? safe.w : W * 0.5 });
 
-        // ---------- altitude ruler ----------
-        const rk = seg(t, 0.8, 1.6, ease.outCubic) * (1 - fin);
+        // ---------- altitude ruler + running total (both driven by the same altitude) ----------
+        const rk = seg(t, 0.8, 1.6, ease.outCubic) * (1 - out);
         if (rk > 0) {
           g.save(); g.globalAlpha = rk;
           g.strokeStyle = rgba(INK, 0.8); g.lineWidth = 3; g.beginPath(); g.moveTo(rul.x, rul.y0); g.lineTo(rul.x, lerp(rul.y0, rul.y1, rk)); g.stroke();
@@ -251,8 +278,11 @@ export default {
           // needle
           const ny = rulY(cy);
           g.fillStyle = INK; g.beginPath(); g.moveTo(rul.x - 4, ny); g.lineTo(rul.x - 22, ny - 11); g.lineTo(rul.x - 22, ny + 11); g.closePath(); g.fill();
-          const altS = portrait ? 64 : 58;
-          text(g, fmtM(cy), rul.x + (portrait ? 150 : 140), ny, { size: altS, weight: 400, family: 'condensed', color: INK, baseline: 'middle', stroke: { color: 'rgba(244,239,230,.9)', width: 8 } });
+          const altS = portrait ? 64 : 58, ax = rul.x + (portrait ? 150 : 140);
+          const halo = { color: 'rgba(244,239,230,.9)', width: 8 };
+          text(g, fmtM(cy), ax, ny - altS * 0.12, { size: altS, weight: 400, family: 'condensed', color: INK, baseline: 'middle', stroke: halo });
+          const so = (p.prefix || '') + lib.countUp(p.total, cy / TOP);
+          text(g, so, ax + 2, ny + altS * 0.62, { size: portrait ? 30 : 26, weight: 700, family: 'mono', color: shade(INK, 0.2), baseline: 'middle', stroke: { ...halo, width: 6 }, maxW: W - safe.x - ax });
           g.restore();
         }
 
@@ -260,7 +290,7 @@ export default {
         const titleBottom = safe.y + head.size * 0.85 + head.lines.length * head.lineHeight + 60;
         const boxes = [];
         placed.slice().sort((a2, b2) => a2.h - b2.h).forEach((l) => {
-          const k = seg(Math.log(cy), Math.log(l.h) - 0.5, Math.log(l.h) - 0.1, ease.outCubic) * (1 - fin) * (1 - seg(cy, l.h * 6, l.h * 12));
+          const k = seg(Math.log(cy), Math.log(l.h) - 0.5, Math.log(l.h) - 0.1, ease.outCubic) * (1 - out) * (1 - seg(cy, l.h * 6, l.h * 12));
           if (k <= 0) return;
           const pr = kit.project([l.x, l.h, l.z], camera, W, H);
           if (!pr.visible || pr.x < -50 || pr.x > W + 50 || pr.y < -50 || pr.y > H + 50) return;
@@ -283,13 +313,12 @@ export default {
           g.restore();
         });
 
-        // ---------- finale ----------
+        // ---------- finale: the camera has reached the top, so the total is the whole stack ----------
         if (fin > 0) {
           const cyy = portrait ? H * 0.2 : H * 0.18;
           g.save(); g.globalAlpha = fin; g.translate(0, (1 - fin) * -24);
           const sc2 = g.createLinearGradient(0, 0, 0, H * 0.45); sc2.addColorStop(0, 'rgba(244,239,230,.85)'); sc2.addColorStop(1, 'rgba(244,239,230,0)'); g.fillStyle = sc2; g.fillRect(0, 0, W, H * 0.45);
-          const v = (p.prefix || '') + lib.countUp(p.total, seg(t, 11.6, 12.8, ease.outCubic));
-          text(g, v, W2 / 2, cyy + totalSize * 0.5, { size: totalSize, weight: 400, family: 'condensed', color: INK, align: 'center', baseline: 'middle' });
+          text(g, totalStr, W2 / 2, cyy + totalSize * 0.5, { size: totalSize, weight: 400, family: 'condensed', color: INK, align: 'center', baseline: 'middle' });
           const sub = `${unitLine ? unitLine + '  =  ' : ''}${fmtM(TOP)} tall`;
           const ss = Math.min(portrait ? 44 : 40, fitText(g, sub, portrait ? safe.w : W * 0.7, portrait ? 44 : 40, 14, 700, 'sans'));
           g.font = lib.font(700, ss, 'sans'); const sw = g.measureText(sub).width + 48;

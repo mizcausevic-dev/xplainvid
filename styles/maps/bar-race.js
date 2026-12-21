@@ -71,18 +71,46 @@ export default {
     // ---------- timing ----------
     const T0 = 1.5, T1 = 12.8;
     const pos = (t) => clamp((t - T0) / (T1 - T0)) * (nY - 1);
+    // Values move on one easing curve; each bar's rank position is derived from those displayed values, so a
+    // shorter bar can never sit above a longer one. Within a step every pair of bars can swap at most once
+    // (their difference is linear in the value fraction), so each swap is a short smooth slide centred on the
+    // exact moment the two values cross. At step boundaries the ranks are exactly RANKS[k].
+    const fvOf = (fr) => lerp(fr, ease.inOutSine(fr), 0.65);
+    const SW = 0.12; // half-width of a swap, in value-fraction units
+    const swaps = Array.from({ length: nY - 1 }, (_, k) => {
+      const list = [];
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const o0 = RANKS[k][j] < RANKS[k][i], o1 = RANKS[k + 1][j] < RANKS[k + 1][i];
+        if (o0 === o1) { if (o0) list.push([i, -1, 0]); continue; } // j stays above i: constant +1
+        const a = data[j][k] - data[i][k], b = (data[j][k + 1] - data[j][k]) - (data[i][k + 1] - data[i][k]);
+        const fc = clamp(Math.abs(b) > 1e-12 ? -a / b : 0.5, SW, 1 - SW);
+        list.push([i, fc, o0 ? 1 : 0]); // o0: j starts above i and drops below
+      }
+      return list;
+    });
     const state = (t) => {
       const P = pos(t), k = Math.min(nY - 2, Math.floor(P)), fr = P - k;
-      const fv = lerp(fr, ease.inOutSine(fr), 0.65), fr2 = ease.inOutCubic(seg(fr, 0.3, 0.8));
+      const fv = fvOf(fr);
       const vals = data.map((d) => lerp(d[k], d[k + 1], fv));
-      const rk = names.map((_, i) => lerp(RANKS[k][i], RANKS[k + 1][i], fr2));
+      const rk = new Array(n).fill(0);
+      for (const [i, fc, down] of swaps[k]) {
+        if (fc < 0) { rk[i] += 1; continue; }
+        const s = lib.smoothstep(fc - SW, fc + SW, fv);
+        rk[i] += down ? 1 - s : s;
+      }
       const maxV = Math.max(1e-9, ...vals);
       let leader = 0; vals.forEach((v, i) => { if (v > vals[leader]) leader = i; });
       return { P, k, fr, vals, rk, maxV, leader };
     };
-    // leader-change moments (beats)
+    // leader-change moments (beats): the exact time the displayed values hand over the lead
+    const tOf = (k, fv) => { let lo = 0, hi = 1; for (let it = 0; it < 24; it++) { const m = (lo + hi) / 2; if (fvOf(m) < fv) lo = m; else hi = m; } return T0 + ((k + (lo + hi) / 2) / (nY - 1)) * (T1 - T0); };
+    const leadAt = (k, fv) => { let L = 0, best = -Infinity; data.forEach((d, i) => { const v = lerp(d[k], d[k + 1], fv); if (v > best) { best = v; L = i; } }); return L; };
     const changes = [];
-    for (let k = 1; k < nY; k++) { const a = RANKS[k - 1].indexOf(0), b = RANKS[k].indexOf(0); if (a !== b) changes.push(T0 + ((k - 0.5) / (nY - 1)) * (T1 - T0)); }
+    for (let k = 0; k < nY - 1; k++) {
+      let prev = leadAt(k, 0);
+      for (let s = 1; s <= 64; s++) { const fv = s / 64, L = leadAt(k, fv); if (L !== prev) { changes.push(tOf(k, fv - 0.5 / 64)); prev = L; } }
+    }
 
     // ---------- layout ----------
     const mx = safe.x;
@@ -109,6 +137,13 @@ export default {
     const barMaxW = chart.w - labelW - valW;
     const timeline = portrait ? { x: mx, y: chartBottom0 + 70, w: W - mx * 2 } : { x: W - mx - W * 0.25, y: safe.y + 30, w: W * 0.25 };
     const yearFs = portrait ? 240 : 300;
+    // scrubber year labels: show every n-th year so the labels never touch, always keep the last one
+    const tickFs = portrait ? 22 : 18;
+    meas.font = font(600, tickFs, 'mono');
+    const tickW = Math.max(...Array.from({ length: nY }, (_, k) => meas.measureText(String(yearOf(k))).width)) + 16;
+    const pitch = timeline.w / (nY - 1);
+    const every = Math.max(1, Math.ceil(tickW / pitch));
+    const tickShown = Array.from({ length: nY }, (_, k) => k === nY - 1 || (k % every === 0 && (nY - 1 - k) * pitch >= tickW));
 
     const niceStep = (v) => { const e = Math.pow(10, Math.floor(Math.log10(v))), m = v / e; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * e; };
 
@@ -199,11 +234,10 @@ export default {
           g.beginPath(); g.moveTo(tl.x, tl.y); g.lineTo(tl.x + tl.w, tl.y); g.stroke();
           const fx = tl.x + (S.P / (nY - 1)) * tl.w;
           g.strokeStyle = A; g.beginPath(); g.moveTo(tl.x, tl.y); g.lineTo(fx, tl.y); g.stroke();
-          const every = Math.ceil(nY / 7);
           for (let k = 0; k < nY; k++) {
             const x = tl.x + (k / (nY - 1)) * tl.w, on = S.P >= k - 0.02;
             lib.circle(g, x, tl.y, 6, on ? A : BG, on ? A : rgba(INK, 0.3), 2.5);
-            if (k % every === 0 || k === nY - 1) text(g, String(yearOf(k)), x, tl.y + 36, { size: portrait ? 22 : 18, weight: 600, family: 'mono', color: rgba(INK, on ? 0.75 : 0.4), align: 'center' });
+            if (tickShown[k]) text(g, String(yearOf(k)), x, tl.y + 36, { size: tickFs, weight: 600, family: 'mono', color: rgba(INK, on ? 0.75 : 0.4), align: 'center' });
           }
           lib.circle(g, fx, tl.y, 11, A, '#ffffff', 3);
           g.restore();

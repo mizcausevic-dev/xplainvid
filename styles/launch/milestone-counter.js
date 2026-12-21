@@ -26,7 +26,7 @@ export default {
     { key: 'accent', label: 'Accent', type: 'color' },
   ],
   defaults: {
-    company: 'Ledgerly',
+    company: 'Acme',
     label: 'Annual recurring revenue',
     value: 1000000,
     prefix: '$',
@@ -52,7 +52,7 @@ export default {
     const PRE = String(p.prefix || ''), SUF = String(p.suffix || '');
     const compactMode = p.format === 'compact';
     const ms = (p.milestones || []).map((s) => String(s).trim()).filter(Boolean).slice(0, 5);
-    const T = { grid: [0.05, 0.9], run: [0.7, 9.6], badge: 9.75, head: 10.9 };
+    const T = { grid: [0, 0.6], run: [0.7, 9.6], badge: 9.75, head: 10.9 };
 
     // ---------- layout ----------
     const L = portrait
@@ -81,6 +81,7 @@ export default {
     const cntSize = fitText(meas, finalStr || '0', L.cntW, portrait ? 168 : 176, 28, 700, 'mono');
     meas.font = font(700, cntSize, 'mono');
     const cellW = meas.measureText('0').width;
+    const cntWidth = meas.measureText(finalStr || '0').width;
     const badgeStr = PRE + compactNumber(VALUE) + SUF;
     L.labelY = L.hdrY + 52 + (portrait ? 64 : 52);
     L.cntY = L.labelY + (portrait ? 34 : 28) + cntSize * 0.56;
@@ -197,7 +198,7 @@ export default {
         radialGlow(g, hx, hy, Math.max(W, H) * 0.45, A, 0.12 * seg(t, 0.6, 1.4) * (1 - bk * 0.5));
         const grid = seg(t, T.grid[0], T.grid[1], ease.outCubic);
         // header
-        const hk = seg(t, 0.1, 0.7, ease.outCubic);
+        const hk = seg(t, 0, 0.35, ease.outCubic);
         g.save(); g.globalAlpha = hk;
         fillRoundRect(g, S.x, L.hdrY, 52, 52, 14, A);
         text(g, String(p.company || ' ').slice(0, 1).toUpperCase(), S.x + 26, L.hdrY + 28, { size: 32, weight: 800, color: BG0, align: 'center', baseline: 'middle' });
@@ -214,7 +215,7 @@ export default {
           text(g, `\u25B2 ${rate.toFixed(1)}%`, lx, L.hdrY + 86, { size: portrait ? 28 : 26, weight: 700, family: 'mono', color: A, align: 'right', baseline: 'middle', alpha: seg(u, 0.02, 0.08) * (1 - seg(t, T.run[1] - 0.3, T.run[1])) });
         }
         // metric label + odometer
-        const lk = seg(t, 0.2, 0.9, ease.outCubic);
+        const lk = seg(t, 0.03, 0.45, ease.outCubic);
         text(g, String(p.label || '').toUpperCase(), L.cntX, L.labelY, { size: portrait ? 30 : 26, weight: 700, color: MUTE, tracking: 4, alpha: lk, maxW: L.cntW - 100 });
         const done = seg(t, T.run[1] - 0.05, T.run[1] + 0.4);
         const flash = done * (1 - seg(t, T.run[1] + 0.4, T.run[1] + 2.2));
@@ -242,7 +243,7 @@ export default {
           if (i % (portrait ? 3 : 6) === 0) text(g, `M${i}`, x, C.y + C.h + 34, { size: portrait ? 22 : 18, weight: 500, family: 'mono', color: 'rgba(200,240,220,0.45)', align: 'center', baseline: 'middle' });
         }
         // ghost projection of the full path: anticipation for the eye, fills the empty sky early on
-        const gk = seg(t, 0.3, 1.2, ease.outCubic) * (1 - seg(t, T.run[1] - 1.5, T.run[1], ease.inCubic));
+        const gk = seg(t, 0.1, 0.8, ease.outCubic) * (1 - seg(t, T.run[1] - 1.5, T.run[1], ease.inCubic));
         if (gk > 0) {
           g.save(); g.globalAlpha *= 0.22 * gk; g.setLineDash([3, 12]);
           lib.polyline(g, pts.slice(Math.max(0, Math.round(u * N) - 1)), 1, { color: CREAM, width: 3 });
@@ -287,8 +288,17 @@ export default {
           for (let i = 0; i < 18; i++) { g.rotate(TAU / 18); g.fillStyle = rgba(GOLD, 0.08 * bk); g.beginPath(); g.moveTo(0, 0); g.lineTo(B.r * 3.2, -B.r * 0.22); g.lineTo(B.r * 3.2, B.r * 0.22); g.closePath(); g.fill(); }
           g.restore();
           // shockwave
+          // shockwave: grows only as far as the frame edges allow, and is clipped out of the counter's box so it
+          // never strikes through the number
           const sw = seg(after, 0, 0.8, ease.outCubic);
-          if (sw < 1) { g.strokeStyle = rgba(GOLD, 0.8 * (1 - sw)); g.lineWidth = 18 * (1 - sw) + 2; g.beginPath(); g.arc(B.x, B.y, B.r * (1 + sw * 2.4), 0, TAU); g.stroke(); }
+          if (sw < 1) {
+            const room = Math.min(B.x, W - B.x, H - B.y) - 12;
+            const swR = lerp(B.r, Math.max(B.r * 1.02, Math.min(B.r * 3.4, room)), sw);
+            const cb = { x: L.cntX - 16, y: L.cntY - cntSize * 0.66, w: cntWidth * 1.06 + 32, h: cntSize * 1.32 + 16 };
+            g.save(); g.beginPath(); g.rect(0, 0, W, H); g.rect(cb.x, cb.y, cb.w, cb.h); g.clip('evenodd');
+            g.strokeStyle = rgba(GOLD, 0.8 * (1 - sw)); g.lineWidth = 18 * (1 - sw) + 2; g.beginPath(); g.arc(B.x, B.y, swR, 0, TAU); g.stroke();
+            g.restore();
+          }
           // sparkles
           sparks.forEach((s) => {
             const dt = after - s.d; if (dt <= 0) return;

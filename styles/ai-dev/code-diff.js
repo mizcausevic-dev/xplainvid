@@ -103,8 +103,13 @@ export default {
     const mc = lib.makeCanvas(8, 8).getContext('2d');
     mc.font = font(500, 100, 'mono'); const cw100 = mc.measureText('M').width; // char width at 100px
     const titleSize = portrait ? 70 : 70;
+    // 1:1: full-width editor under the title; below it the impact card (left) and the two callouts stacked
+    // (right), whose leaders run down the right margin. No narrow side column.
+    const square = !portrait && W / H < 1.2;
     const E = {}; // editor frame
-    if (portrait) {
+    if (square) {
+      E.x = safe.x; E.w = safe.w; E.gutter = 112; E.minimap = 56;
+    } else if (portrait) {
       E.x = 22; E.w = W - 44; E.gutter = 74; E.minimap = 0;
     } else {
       E.x = safe.x; E.w = W * 0.6; E.gutter = 112; E.minimap = 56;
@@ -117,12 +122,20 @@ export default {
     const availTop = headTop + headH;
 
     // callout text fits (needed before solving portrait heights)
-    const cardW = portrait ? safe.w : Math.min((safe.x + safe.w) - (E.x + E.w + 64), 600);
-    const noteFit = fitParagraph(mc, str(p.note), cardW - 96, portrait ? 100 : 130, portrait ? 40 : 34, 18, 700, 'grotesk', 1.15, portrait ? 2 : 3);
-    const note2Fit = fitParagraph(mc, str(p.note2), cardW - 96, portrait ? 100 : 130, portrait ? 40 : 34, 18, 700, 'grotesk', 1.15, portrait ? 2 : 3);
+    const sqImpactW = 270, sqGap = 40, sqCardGap = 14;
+    const cardW = portrait ? safe.w : square ? safe.w - sqImpactW - sqGap : Math.min((safe.x + safe.w) - (E.x + E.w + 64), 600);
+    let noteFit = fitParagraph(mc, str(p.note), cardW - 96, portrait || square ? 100 : 130, portrait ? 40 : 34, 18, 700, 'grotesk', 1.15, portrait || square ? 2 : 3);
+    let note2Fit = fitParagraph(mc, str(p.note2), cardW - 96, portrait || square ? 100 : 130, portrait ? 40 : 34, 18, 700, 'grotesk', 1.15, portrait || square ? 2 : 3);
+    if (square) { // prefer one-line callouts so the editor keeps its height; fall back to the 2-line fit
+      const one = (v, prev) => { const f = fitParagraph(mc, str(v), cardW - 96, 60, 32, 24, 700, 'grotesk', 1.15, 1); return f.lines.length === 1 && !f.lines[0].endsWith('\u2026') ? f : prev; };
+      noteFit = one(p.note, noteFit); note2Fit = one(p.note2, note2Fit);
+    }
     const cardH = (fit) => Math.max(96, fit.lines.length * fit.lineHeight + 58);
-    const impactH = portrait ? 170 : 230;
-    const lowerH = portrait ? (str(p.note2) && nDel + nCtx ? cardH(note2Fit) + 22 : 0) + (str(p.note) ? cardH(noteFit) + 22 : 0) + impactH + 36 : 0;
+    const has2 = note2Idx >= 0 && !!str(p.note2) && nDel + nCtx > 0;
+    const sqCardsH = (has2 ? cardH(note2Fit) : 0) + (str(p.note) ? cardH(noteFit) : 0) + (has2 && str(p.note) ? sqCardGap : 0);
+    const impactH = portrait ? 170 : square ? Math.max(170, sqCardsH) : 230;
+    const lowerH = portrait ? (str(p.note2) && nDel + nCtx ? cardH(note2Fit) + 22 : 0) + (str(p.note) ? cardH(noteFit) + 22 : 0) + impactH + 36
+      : square ? impactH + 30 : 0;
     const availH = (safe.y + safe.h) - availTop - lowerH;
 
     // Soft-wrap: split each line into rows of <= maxChars (continuation rows are indented).
@@ -161,7 +174,8 @@ export default {
     // right column (landscape) or lower block (portrait)
     const col = portrait
       ? { x: safe.x, w: safe.w, y: E.y + E.h + 36, h: (safe.y + safe.h) - (E.y + E.h + 36) }
-      : { x: E.x + E.w + 64, w: (safe.x + safe.w) - (E.x + E.w + 64), y: E.y, h: E.h };
+      : square ? { x: safe.x + sqImpactW + sqGap, w: cardW, y: safe.y + safe.h - impactH, h: impactH }
+        : { x: E.x + E.w + 64, w: (safe.x + safe.w) - (E.x + E.w + 64), y: E.y, h: E.h };
 
     // Opening composition: landscape scales the editor up and centres it; portrait centres header+editor.
     const groupH = E.y + E.h - headTop;
@@ -197,11 +211,14 @@ export default {
       const kIn = seg(t, T.zoomIn[0], T.zoomIn[1], ease.inOutCubic), kOut = seg(t, T.zoomOut[0], T.zoomOut[1], ease.inOutCubic);
       const k = kIn * (1 - kOut);
       const fl = ly[focusIdx] || { y: E.y + E.h / 2, h: lh };
-      const F = { x: codeX, y: fl.y + fl.h / 2 };
-      const Tg = portrait ? { x: 40, y: E.y + E.h * 0.5 } : { x: safe.x + 24, y: H * 0.5 };
-      const room = portrait ? W - 40 - Tg.x : col.x - 40 - Tg.x;
-      const fLen = Math.max(12 * charW, lines[focusIdx] ? rowW(lines[focusIdx]) + 2 * charW : 0);
-      const Z = clamp(room / fLen, 1.08, portrait ? 1.45 : 1.7) * (1 + 0.012 * Math.sin(t * 0.7));
+      // anchor at the first visible character of the key line, so its indentation may slide off-frame
+      const fl0 = lines[focusIdx], indent = fl0 ? Math.min(fl0.s.length - fl0.s.trimStart().length, 8) * charW : 0;
+      const F = { x: codeX + indent, y: fl.y + fl.h / 2 };
+      const Tg = portrait || square ? { x: 40, y: portrait ? E.y + E.h * 0.5 : H * 0.5 } : { x: safe.x + 24, y: H * 0.5 };
+      const room = portrait ? W - 40 - Tg.x : square ? W - 90 - Tg.x : col.x - 40 - Tg.x;
+      const fLen = Math.max(12 * charW, fl0 ? rowW(fl0) - indent + 2 * charW : 0);
+      // zoom only as far as the key line still fits the frame (never forced past it)
+      const Z = clamp(room / fLen, 1, portrait ? 1.45 : 1.7) * (1 + 0.012 * Math.sin(t * 0.7));
       // opening state
       const ehNow = E.h - addRowsH + lines.reduce((x, l, i) => x + (l.kind === 'add' ? ly[i].h : 0), 0);
       const s0 = s0For(ehNow);
@@ -416,6 +433,7 @@ export default {
         const sx = side === 'left' ? x : side === 'top' ? x + w - 46 : x + w / 2, sy = side === 'top' ? y : y + h / 2;
         let pts;
         if (side === 'left') { const mx = Math.max(tx + 30, sx - 60); pts = [[tx, ty], [mx, ty], [mx, sy], [sx, sy]]; }
+        else if (typeof side === 'number') { pts = [[tx, ty], [side, ty], [side, y + h / 2], [x + w, y + h / 2]]; } // lane in the right margin
         else { const rx = Math.max(tx + 26, sx); pts = [[tx, ty], [Math.min(W - 30, rx), ty], [Math.min(W - 30, rx), sy]]; }
         g.save(); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 10;
         lib.polyline(g, pts, lk, { color: accentCol, width: 3 });
@@ -508,8 +526,13 @@ export default {
           return [clamp(sx, 20, W - 40), clamp(sy, 20, H - 20)];
         };
         const nh1 = Math.max(96, noteFit.lines.length * noteFit.lineHeight + 58), nh2 = Math.max(96, note2Fit.lines.length * note2Fit.lineHeight + 58);
-        let y1, y2, x1, x2, w1 = cardW, side;
-        if (portrait) {
+        let y1, y2, x1, x2, w1 = cardW, side, side2;
+        if (square) {
+          x1 = x2 = col.x;
+          y2 = col.y; y1 = col.y + (has2 ? nh2 + sqCardGap : 0);
+          const laneX = Math.min(W - 14, safe.x + safe.w + 18);
+          side = laneX; side2 = Math.min(W - 10, laneX + 16);
+        } else if (portrait) {
           x1 = x2 = col.x; side = 'top';
           const has2 = note2Idx >= 0 && str(p.note2);
           y2 = col.y; y1 = col.y + (has2 ? nh2 + 22 : 0);
@@ -521,7 +544,7 @@ export default {
           y2 = clamp(Math.min(want2, want1 - nh2 - 30), availTop, safe.y + safe.h - nh1 - nh2 - 290);
           y1 = clamp(Math.max(want1, y2 + nh2 + 30), y2 + nh2 + 30, safe.y + safe.h - nh1 - 260);
         }
-        if (note2Idx >= 0 && str(p.note2)) drawCallout(g, t, T.note2, note2Fit, x2, y2, w1, 'problem', mapLine(note2Idx), C.del, side);
+        if (note2Idx >= 0 && str(p.note2)) drawCallout(g, t, T.note2, note2Fit, x2, y2, w1, 'problem', mapLine(note2Idx), C.del, side2 ?? side);
         if (str(p.note)) drawCallout(g, t, T.note, noteFit, x1, y1, w1, 'fix', mapLine(focusIdx), A, side);
 
         // ---------- impact ----------
@@ -529,6 +552,7 @@ export default {
         if (ia > 0 && (str(p.impact) || str(p.impactLabel))) {
           let bx, by, bw, bh;
           if (portrait) { bw = safe.w; bh = impactH; bx = safe.x; by = Math.min(y1 + (str(p.note) ? nh1 + 22 : 0), safe.y + safe.h - bh); }
+          else if (square) { bw = sqImpactW; bh = impactH; bx = safe.x; by = col.y; }
           else { bw = Math.min(col.w, 600); bh = 230; bx = col.x; by = Math.max(y1 + nh1 + 30, safe.y + safe.h - bh - 10); }
           const sh = lib.shake(t, T.impact + 0.18, 8, 0.35, 4);
           g.save(); g.globalAlpha = ia; g.translate(bx + bw / 2 + sh[0], by + bh / 2 + sh[1]); g.scale(lerp(1.3, 1, ik), lerp(1.3, 1, ik)); g.translate(-bx - bw / 2, -by - bh / 2);

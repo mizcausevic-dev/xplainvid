@@ -44,7 +44,8 @@ export default {
     return out;
   },
 
-  setup({ W, H, portrait, p, lib }) {
+  setup({ W, H, portrait, p, lib, duration }) {
+    const dur = duration || 14;
     const { ease, seg, clamp, lerp, text, font, rgba, makeCanvas, rng, noise1, shade, fillRoundRect, roundRect, TAU, smoothstep } = lib;
     const A = p.accent, INK = '#111213', SCR = '#0b0d0e', WHITE = '#f4efe6', AMBER = '#ffc83d', RED = '#e5383b';
     const traceA = WHITE, traceB = AMBER;
@@ -76,6 +77,8 @@ export default {
     const fmtShort = (sec) => { const s = Math.max(0, Math.round(sec)), m = Math.floor(s / 60); return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 
     // ---------- layout ----------
+    // square frames get their own stacked layout: countdown + readouts on one row, graphs, then a two-column log
+    const sq = !portrait && W / H < 1.3;
     const Lp = portrait ? {
       scr: { x: 44, y: 150, w: W - 88, h: 1560 },
       title: { x: 84, y: 190, w: W - 168, h: 112 },
@@ -86,6 +89,16 @@ export default {
       readA: { x: 84, y: 1150, w: (W - 168 - 20) / 2, h: 140 },
       readB: { x: 84 + (W - 168 - 20) / 2 + 20, y: 1150, w: (W - 168 - 20) / 2, h: 140 },
       log: { x: 84, y: 1310, w: W - 168, h: 300 },
+    } : sq ? {
+      scr: { x: 50, y: 112, w: W - 100, h: 872 },
+      title: { x: 86, y: 134, w: W - 172, h: 52 },
+      count: { x: 86, y: 198, w: 500, h: 116 },
+      gA: { x: 86, y: 328, w: W - 172, h: 236 },
+      gB: { x: 86, y: 576, w: W - 172, h: 196 },
+      axisY: 770,
+      readA: { x: 602, y: 198, w: 188, h: 116 },
+      readB: { x: 806, y: 198, w: 188, h: 116 },
+      log: { x: 86, y: 846, w: W - 172, h: 126 },
     } : {
       scr: { x: 70, y: 112, w: W - 140, h: 872 },
       title: { x: 112, y: 136, w: 1180, h: 60 },
@@ -186,6 +199,14 @@ export default {
       g.restore(); return c;
     })();
 
+    // dashed segment built as plain sub-paths: canvas setLineDash rasterized differently depending on render order
+    const dashLine = (g, x0, y0, x1, y1, on, off) => {
+      const len = Math.hypot(x1 - x0, y1 - y0); if (len <= 0) return;
+      const dx = (x1 - x0) / len, dy = (y1 - y0) / len;
+      g.beginPath();
+      for (let d = 0; d < len; d += on + off) { const e = Math.min(len, d + on); g.moveTo(x0 + dx * d, y0 + dy * d); g.lineTo(x0 + dx * e, y0 + dy * e); }
+      g.stroke();
+    };
     const drawTrace = (g, pts, u, color, fillTo) => {
       const n = Math.floor(u * NS), f = u * NS - n;
       if (u <= 0) return null;
@@ -205,14 +226,18 @@ export default {
       draw(g, t) {
         const u = uAt(t), done = t >= T1;
         const boot = seg(t, 0.05, 0.9, ease.outCubic);
-        const cr0 = Lp.count, kIn = seg(t, 0.9, 2.1, ease.inOutCubic), kOut = seg(t, T1 + 0.2, 14, ease.inOutSine);
-        const zoom = lerp(portrait ? 1.1 : 2.0, 1.0, kIn) * lerp(1, portrait ? 1.04 : 1.07, kOut);
-        const fxp = lerp(lerp(cr0.x + cr0.w / 2, W / 2, kIn), lerp(W / 2, pA.x + pA.w * 0.6, 0.5), kOut);
-        const fyp = lerp(lerp(cr0.y + cr0.h / 2, H / 2, kIn), lerp(H / 2, pA.y + pA.h * 0.8, 0.5), kOut);
+        // camera: open tight on the countdown, pull back to the full panel, then a slow push that settles
+        // 1.5 s before the end so the last frames hold. The focus is clamped so the chassis always fills the frame.
+        const cr0 = Lp.count, kIn = seg(t, 0.9, 2.1, ease.inOutCubic), kOut = seg(t, T1 + 0.2, dur - 1.5, ease.inOutSine);
+        const impact = done ? 1 - seg(t, T1, T1 + 0.6) : 0; // tiny zoom bump gives the shake room inside the chassis
+        const zoom = lerp(portrait ? 1.1 : sq ? 1.6 : 2.0, 1.0, kIn) * lerp(1, portrait ? 1.04 : 1.07, kOut) * (1 + 0.035 * impact);
         const shk = lib.shake(t, T1, 12, 0.6, 4);
+        const mx = W / (2 * zoom), my = H / (2 * zoom);
+        const fxp = clamp(lerp(lerp(cr0.x + cr0.w / 2, W / 2, kIn), lerp(W / 2, pA.x + pA.w * 0.6, 0.5), kOut) - shk[0] / zoom, mx, W - mx);
+        const fyp = clamp(lerp(lerp(cr0.y + cr0.h / 2, H / 2, kIn), lerp(H / 2, pA.y + pA.h * 0.8, 0.5), kOut) - shk[1] / zoom, my, H - my);
         g.fillStyle = INK; g.fillRect(0, 0, W, H);
         g.save();
-        g.translate(W / 2 + shk[0], H / 2 + shk[1]); g.scale(zoom, zoom); g.translate(-fxp, -fyp);
+        g.translate(W / 2, H / 2); g.scale(zoom, zoom); g.translate(-fxp, -fyp);
         g.drawImage(chassis, 0, 0, W, H);
 
         // screen power-on: everything inside the screen fades/flickers in
@@ -224,10 +249,11 @@ export default {
 
         // title + REC chip
         const tt = Lp.title;
-        const tfp = lib.fitParagraph(g, p.title, tt.w - (portrait ? 0 : 260), tt.h, portrait ? 52 : 46, 18, 700, 'grotesk', 1.1, portrait ? 2 : 1);
-        tfp.lines.forEach((ln, i) => text(g, ln, tt.x, tt.y + tfp.size * 0.9 + i * tfp.lineHeight, { size: tfp.size, weight: 700, family: 'grotesk', color: WHITE, maxW: tt.w - (portrait ? 0 : 260) }));
+        const tcut = portrait ? 0 : sq ? 150 : 260;
+        const tfp = lib.fitParagraph(g, p.title, tt.w - tcut, tt.h, portrait ? 52 : 46, 18, 700, 'grotesk', 1.1, portrait ? 2 : 1);
+        tfp.lines.forEach((ln, i) => text(g, ln, tt.x, tt.y + tfp.size * 0.9 + i * tfp.lineHeight, { size: tfp.size, weight: 700, family: 'grotesk', color: WHITE, maxW: tt.w - tcut }));
         const recOn = done ? 0.25 : (Math.floor(t * 2) % 2 === 0 ? 1 : 0.3);
-        const rx = portrait ? tt.x + tt.w - 150 : Lp.count.x + Lp.count.w - 150, ry = portrait ? 120 : tt.y + 22;
+        const rx = portrait ? tt.x + tt.w - 150 : sq ? tt.x + tt.w - 100 : Lp.count.x + Lp.count.w - 150, ry = portrait ? 120 : tt.y + 22;
         if (!portrait) {
           lib.circle(g, rx + 12, ry, 10, rgba(RED, recOn));
           text(g, done ? 'LOST' : 'REC', rx + 34, ry, { size: 24, weight: 700, family: 'mono', color: rgba(WHITE, 0.85), baseline: 'middle' });
@@ -251,8 +277,8 @@ export default {
         evU.forEach((eu, i) => {
           if (t < evT[i]) return;
           const k = seg(t, evT[i], evT[i] + 0.4, ease.outCubic);
-          g.save(); g.setLineDash([8, 8]); g.strokeStyle = rgba(RED, 0.55 * k); g.lineWidth = 2;
-          for (const pl of [pA, pB]) { const x = xU(pl, eu); g.beginPath(); g.moveTo(x, pl.y); g.lineTo(x, pl.y + pl.h); g.stroke(); }
+          g.save(); g.strokeStyle = rgba(RED, 0.55 * k); g.lineWidth = 2; g.lineCap = 'butt';
+          for (const pl of [pA, pB]) { const x = xU(pl, eu); dashLine(g, x, pl.y, x, pl.y + pl.h, 8, 8); }
           g.restore();
         });
 
@@ -291,7 +317,7 @@ export default {
         // readouts
         const readout = (rr, label, val, col) => {
           text(g, String(label || '').toUpperCase(), rr.x + 20, rr.y + 36, { size: portrait ? 22 : 18, weight: 700, family: 'mono', color: 'rgba(244,239,230,0.55)', maxW: rr.w - 40, tracking: 1 });
-          const str = fmtNum(val), sz = lib.fitText(g, str, rr.w - 40, portrait ? 76 : 62, 20, 700, 'grotesk');
+          const str = fmtNum(val), sz = lib.fitText(g, str, rr.w - 40, portrait ? 76 : sq ? 52 : 62, 20, 700, 'grotesk');
           text(g, str, rr.x + 20, rr.y + rr.h - 28, { size: sz, weight: 700, family: 'grotesk', color: col });
           g.fillStyle = col; g.fillRect(rr.x, rr.y + 16, 4, rr.h - 32);
         };
@@ -299,10 +325,12 @@ export default {
         readout(Lp.readB, p.labelB, fB(u) * sB, traceB);
 
         // event log
-        const lr = Lp.log, rows = K + 1, rh = Math.min(portrait ? 66 : 70, (lr.h - 30) / rows), lfs = portrait ? 28 : 24;
+        const lg = Lp.log, rows = K + 1, cols = sq ? 2 : 1, perCol = Math.ceil(rows / cols);
+        const rh = sq ? (lg.h - 18) / Math.max(3, perCol) : Math.min(portrait ? 66 : 70, (lg.h - 30) / rows), lfs = portrait ? 28 : sq ? 22 : 24;
         for (let i = 0; i < rows; i++) {
           const isFinal = i === K, et = isFinal ? T1 : evT[i], hit = t >= et;
-          const y = lr.y + 18 + i * rh;
+          const col = Math.floor(i / perCol), lr = { x: lg.x + (lg.w / cols) * col, w: lg.w / cols };
+          const y = lg.y + (sq ? 9 : 18) + (i % perCol) * rh;
           const k = hit ? seg(t, et, et + 0.3, ease.outCubic) : 0;
           const active = hit && (isFinal || t < (i + 1 < K ? evT[i + 1] : T1));
           if (active) fillRoundRect(g, lr.x + 10, y, lr.w - 20, rh - 8, 8, rgba(isFinal ? RED : A, 0.16));
@@ -325,7 +353,12 @@ export default {
           const bs = portrait ? 46 : 52, label = events[i].toUpperCase();
           g.font = font(400, bs, 'condensed');
           const bw = Math.min(pA.w * 0.9, g.measureText(label).width + bs * 2.6), bh = bs * 1.7;
-          const bx = pA.x + pA.w / 2 - bw / 2, by = pA.y + pA.h * 0.62 - bh / 2;
+          // centred in the plot, unless the cursor and its value tag pass through it during the banner's life:
+          // then it sits to the left of the cursor (when there is room)
+          let bx = pA.x + pA.w / 2 - bw / 2;
+          const lo = xU(pA, uAt(et)) - 150, hi = xU(pA, uAt(et + 1.5)) + 150; // the tag can sit on either side of the cursor
+          if (bx < hi && bx + bw > lo && lo - 10 - bw >= pA.x + 8) bx = lo - 10 - bw;
+          const by = pA.y + pA.h * 0.62 - bh / 2;
           g.save(); g.globalAlpha *= k; g.translate(0, (1 - k) * 12);
           fillRoundRect(g, bx, by, bw, bh, 10, rgba(RED, 0.92 * blink), WHITE, 3);
           const ix = bx + bs * 0.95, iy = by + bh / 2;
@@ -348,17 +381,17 @@ export default {
           // card over the empty lower-left of the altitude panel
           const ck = seg(t, T1 + 0.35, T1 + 0.9, ease.outExpo);
           if (ck > 0) {
-            const cw = pA.w * (portrait ? 0.78 : 0.62), chh = portrait ? 180 : 170;
+            const cw = pA.w * (portrait ? 0.78 : 0.62), chh = portrait ? 180 : sq ? 134 : 170;
             const cx = pA.x + 24, cy = pA.y + pA.h - chh - 12;
             g.save(); g.globalAlpha *= ck; g.translate(-(1 - ck) * 40, 0);
             fillRoundRect(g, cx, cy, cw, chh, 12, 'rgba(12,13,14,0.94)', RED, 3);
             g.fillStyle = RED; g.save(); g.translate(cx + 46, cy + chh / 2); g.rotate(Math.PI / 4); g.fillRect(-16, -16, 32, 32); g.restore();
-            const fs1 = lib.fitText(g, p.finalEvent.toUpperCase(), cw - 120, portrait ? 76 : 80, 24, 400, 'condensed');
+            const fs1 = lib.fitText(g, p.finalEvent.toUpperCase(), cw - 120, portrait ? 76 : sq ? 62 : 80, 24, 400, 'condensed');
             text(g, p.finalEvent.toUpperCase(), cx + 88, cy + chh * 0.47, { size: fs1, weight: 400, family: 'condensed', color: WHITE, baseline: 'middle', tracking: 1 });
             text(g, `T-00:00.00  ·  ${String(p.recorderId || '').toUpperCase()}`, cx + 90, cy + chh * 0.8, { size: portrait ? 26 : 24, weight: 700, family: 'mono', color: rgba(RED, 0.95), baseline: 'middle', maxW: cw - 120 });
             // leader to the final point
-            g.strokeStyle = rgba(RED, 0.8); g.lineWidth = 2.5; g.setLineDash([6, 6]);
-            g.beginPath(); g.moveTo(cx + cw, cy + chh / 2); g.lineTo(endA[0] - 18, endA[1]); g.stroke(); g.setLineDash([]);
+            g.strokeStyle = rgba(RED, 0.8); g.lineWidth = 2.5; g.lineCap = 'butt';
+            dashLine(g, cx + cw, cy + chh / 2, endA[0] - 18, endA[1], 6, 6);
             g.restore();
           }
         }

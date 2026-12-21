@@ -1,7 +1,7 @@
 // Stick Logic: a crisp stick figure acts out a concept on a white stage. A wall slams down in front of it,
 // gets cut into columns, the columns slide into a staircase and the figure hops up step by step to a flag.
 // One accent colour does all the pointing; everything else is black line on white.
-import { arcPts, strokePts } from './_shared.js';
+import { arcPts, strokePts, fitBalanced } from './_shared.js';
 
 // ---------- stick-figure rig ----------
 // Angles are radians measured from "straight down"; positive rotates toward the facing direction.
@@ -77,7 +77,8 @@ export default {
   },
 
   setup({ W, H, portrait, p, lib, safe }) {
-    const { ease, seg, clamp, lerp, text, font, fitParagraph, fitText, rgba, mixColor, rng, shake } = lib;
+    const { ease, seg, clamp, lerp, text, font, fitText, rgba, mixColor, rng, shake } = lib;
+    const sq = !portrait && W < H * 1.4;                   // square: landscape stage, but less room beside it
     const A = p.accent, INK = '#111111', SOFT = '#e9e9ec', MID = '#8a8a92';
     const N = Math.round(clamp(Number(p.steps) || 5, 3, 6));
     const beats = (p.beats || []).slice(0, 3);
@@ -105,17 +106,21 @@ export default {
     const capTimes = [1.55, 3.55, 6.2];
 
     // ---------- header text ----------
-    const hdrX = safe.x, hdrW = portrait ? safe.w : safe.w * 0.66;
+    // Landscape/square: the title column stops short of the final cheer burst above the top step
+    // (burst reaches ~0.68u left of the figure), so the title and the burst never collide.
+    const burstLeft = (sx0 + (N - 1) * stepW + stepW * 0.34) - u * 0.72;
+    const hdrX = safe.x, hdrW = portrait ? safe.w : Math.max(safe.w * 0.45, Math.min(safe.w * 0.66, burstLeft - 28 - safe.x));
     const measureCtx = lib.makeCanvas(8, 8).getContext('2d');
-    const titleFit = fitParagraph(measureCtx, p.title, hdrW, portrait ? 300 : 170, portrait ? 92 : 74, 34, 800, 'sans', 1.06, 3);
+    const titleFit = fitBalanced(measureCtx, p.title, hdrW, portrait ? 300 : 170, portrait ? 92 : 74, 34, 800, 'sans', 1.06, 3);
     const kickY = portrait ? safe.y + 30 : safe.y + 36;
     const titleY = kickY + 34;
 
     // caption region
     const capY = portrait ? groundY + 96 : groundY + 64;
-    const capW = portrait ? safe.w - 110 : safe.w * 0.62;
-    const capFits = beats.map((b) => fitParagraph(measureCtx, b, capW, portrait ? 150 : 96, portrait ? 58 : 50, 22, 650, 'sans', 1.12, 2));
-    const takeFit = fitParagraph(measureCtx, p.takeaway, portrait ? safe.w : safe.w * 0.9, portrait ? 200 : 96, portrait ? 76 : 64, 26, 800, 'sans', 1.08, 3);
+    const capW = portrait ? safe.w - 110 : sq ? safe.w - 90 : safe.w * 0.62;
+    const takeW = portrait || sq ? safe.w : safe.w * 0.9;
+    const capFits = beats.map((b) => fitBalanced(measureCtx, b, capW, portrait ? 150 : 96, portrait ? 58 : 50, 22, 650, 'sans', 1.12, 2));
+    const takeFit = fitBalanced(measureCtx, p.takeaway, takeW, portrait ? 200 : 96, portrait ? 76 : 64, 26, 800, 'sans', 1.08, 3);
 
     // brick pattern per column (deterministic)
     const R = rng(7);
@@ -429,12 +434,12 @@ export default {
         g.save(); g.globalAlpha *= k; g.translate(0, (1 - k) * 30);
         fit.lines.forEach((ln, j) => {
           const y = y0 + fit.lineHeight * (j + 0.8);
-          g.font = font(800, fit.size, 'sans'); const lwid = Math.min(g.measureText(ln).width, portrait ? safe.w : safe.w * 0.9);
+          g.font = font(800, fit.size, 'sans'); const lwid = Math.min(g.measureText(ln).width, takeW);
           // highlighter swipe behind each line
           const hk = seg(t, T.take + 0.35 + j * 0.18, T.take + 0.85 + j * 0.18, ease.inOutCubic);
           const lx = portrait ? W / 2 - lwid / 2 : x;
           g.fillStyle = rgba(A, 0.22); g.fillRect(lx - 8, y - fit.size * 0.38, (lwid + 16) * hk, fit.size * 0.52);
-          text(g, ln, x, y, { size: fit.size, weight: 800, color: INK, align, maxW: portrait ? safe.w : safe.w * 0.9, tracking: -fit.size * 0.01 });
+          text(g, ln, x, y, { size: fit.size, weight: 800, color: INK, align, maxW: takeW, tracking: -fit.size * 0.01 });
         });
         g.restore();
       }

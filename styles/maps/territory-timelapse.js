@@ -53,78 +53,71 @@ export default {
     const rgbs = cols.map(hexToRgb);
 
     // ---------- overlay layout ----------
+    // Landscape: title cartouche top-left, year + legend in a right column. Portrait: cartouche on top, legend
+    // at the bottom. Square: cartouche top-left, year top-right, compact legend bottom-right.
+    const square = !portrait && W / H < 1.4;
     const meas = makeCanvas(8, 8).getContext('2d');
     const mx = safe.x;
-    const cardW = portrait ? W - mx * 2 : Math.min(720, W * 0.38);
-    const title = balancedParagraph(lib, meas, String(p.title || '').toUpperCase(), cardW - 56, portrait ? 200 : 180, portrait ? 104 : 96, 36, 400, 'bebas', 0.98, 2);
-    const sub = fitParagraph(meas, p.subtitle, cardW - 56, 80, portrait ? 32 : 28, 16, 600, 'round', 1.2, 2);
+    const cardW = portrait ? W - mx * 2 : square ? Math.round(W * 0.54) : Math.min(720, W * 0.38);
+    const title = balancedParagraph(lib, meas, String(p.title || '').toUpperCase(), cardW - 56, portrait ? 200 : 180, portrait ? 104 : square ? 88 : 96, 36, 400, 'bebas', 0.98, 2);
+    const sub = fitParagraph(meas, p.subtitle, cardW - 56, 80, portrait ? 32 : square ? 26 : 28, 16, 600, 'round', 1.2, 2);
     const cardH = 30 + title.lines.length * title.lineHeight + (p.subtitle ? 14 + sub.lines.length * sub.lineHeight : 0) + 26;
     const card = { x: mx, y: safe.y, w: cardW, h: cardH };
-    const yearBox = portrait ? { x: W - mx, y: card.y + card.h + 96, size: 120 } : { x: W - mx, y: safe.y + 120, size: 150 };
-    const legRowH = portrait ? 64 : 66;
+    const yearBox = portrait ? { x: W - mx, y: card.y + card.h + 112, size: 120 } : square ? { x: W - mx, y: safe.y + 104, size: 120 } : { x: W - mx, y: safe.y + 120, size: 150 };
+    const legRowH = portrait ? 64 : square ? 56 : 66;
     const legCols = portrait ? 2 : 1;
     const legRows = Math.ceil(K / legCols);
     const legend = portrait
       ? { x: mx, w: W - mx * 2, h: 70 + legRows * legRowH + 20 }
-      : { x: W - mx - 420, w: 420, h: 70 + K * legRowH + 20 };
-    legend.y = portrait ? safe.y + safe.h - legend.h : yearBox.y + 70;
+      : square ? { x: W - mx - 390, w: 390, h: 66 + K * legRowH + 16 }
+        : { x: W - mx - 420, w: 420, h: 70 + K * legRowH + 20 };
+    legend.y = portrait || square ? safe.y + safe.h - legend.h : yearBox.y + 70;
     const timeline = portrait ? { x: mx + 20, w: W - mx * 2 - 40, y: legend.y - 50 } : { x: mx + 20, w: legend.x - mx - 90, y: H - 76 };
-
-    // keep the coastline clear of the frame edge and of the UI panels
     const yearRect = { x: yearBox.x - (portrait ? 300 : 380), y: yearBox.y - yearBox.size * 0.9, w: portrait ? 300 : 380, h: yearBox.size * 0.9 + 50 };
-    const zones = [card, legend, yearRect];
-    const keepOut = (x, y) => {
-      const M = 70, F = 90;
-      let k = Math.max(0, 1 - Math.min(x, y, W - x, H - y) / F);
-      for (const z of zones) {
-        const dx = Math.max(z.x - x, 0, x - (z.x + z.w)), dy = Math.max(z.y - y, 0, y - (z.y + z.h));
-        k = Math.max(k, 1 - Math.hypot(dx, dy) / M);
-      }
-      return clamp(k);
-    };
-    // ---------- continent on a grid ----------
-    const CS = 4, GW = Math.ceil(W / CS), GH = Math.ceil(H / CS);
-    const cont = portrait ? { x: W * 0.5, y: H * 0.45, rx: W * 0.46, ry: H * 0.22 } : { x: W * 0.43, y: H * 0.57, rx: W * 0.33, ry: H * 0.4 };
-    const land = new Uint8Array(GW * GH), height = new Float32Array(GW * GH);
+    const tlRect = { x: timeline.x - 16, y: timeline.y - 22, w: timeline.w + 32, h: 66 };
+    const panels = [card, legend, yearRect, tlRect];
+
+    // ---------- the continent lives in its own world space, identical for every aspect ----------
+    // Land, realm seats and the share-of-land story are all computed here, so 16:9, 9:16 and 1:1 exports tell
+    // the same facts. Each aspect only fits (scales + offsets) this world into the room its panels leave.
+    const WW = 1600, WH = 1100, cont = { x: 800, y: 560, rx: 560, ry: 390 };
     const s1 = seed * 3 + 1, s2 = seed * 5 + 2;
-    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
-      const x = i * CS, y = j * CS;
+    const heightAt = (x, y) => {
       const wx = x + (fbm(x / 260, y / 260, s1) - 0.5) * 260, wy = y + (fbm(x / 260 + 9, y / 260 + 3, s1) - 0.5) * 260;
       const dx = (wx - cont.x) / cont.rx, dy = (wy - cont.y) / cont.ry, r = Math.sqrt(dx * dx + dy * dy);
-      const h = fbm(x / 210, y / 210, s2) * 0.9 + fbm(x / 70, y / 70, s2 + 4) * 0.25 - r * 0.78 - 1.4 * keepOut(x, y);
-      height[j * GW + i] = h;
-      land[j * GW + i] = h > 0.02 ? 1 : 0;
+      const edge = clamp(1 - Math.min(x, y, WW - x, WH - y) / 90);
+      return fbm(x / 210, y / 210, s2) * 0.9 + fbm(x / 70, y / 70, s2 + 4) * 0.25 - r * 0.78 - 1.4 * edge;
+    };
+    const warpedDist = (x, y, out, o) => {
+      const wx = x + (fbm(x / 150, y / 150, s2 + 11) - 0.5) * 170, wy = y + (fbm(x / 150 + 5, y / 150 + 7, s2 + 11) - 0.5) * 170;
+      for (let f = 0; f < K; f++) out[o + f] = Math.hypot(wx - seatXY[f][0], wy - seatXY[f][1]);
+    };
+    // stats grid (world): shares, centroids, leaders, seats
+    const WS = 8, SW = Math.ceil(WW / WS), SH = Math.ceil(WH / WS);
+    const sLand = new Uint8Array(SW * SH), sHeight = new Float32Array(SW * SH), sIdx = [];
+    let bx0 = WW, by0 = WH, bx1 = 0, by1 = 0;
+    for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) {
+      const x = (i + 0.5) * WS, y = (j + 0.5) * WS, h = heightAt(x, y), k = j * SW + i;
+      sHeight[k] = h;
+      if (h > 0.02) { sLand[k] = 1; sIdx.push(k); bx0 = Math.min(bx0, x - WS); by0 = Math.min(by0, y - WS); bx1 = Math.max(bx1, x + WS); by1 = Math.max(by1, y + WS); }
     }
-    const landIdx = []; for (let k = 0; k < land.length; k++) if (land[k]) landIdx.push(k);
-    const nLand = Math.max(1, landIdx.length);
-
-    // distance to coast (sea side, for ripple lines) via two-pass chamfer
-    const dist = new Float32Array(GW * GH).fill(1e9);
-    for (let k = 0; k < land.length; k++) if (land[k]) dist[k] = 0;
-    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const k = j * GW + i; if (i > 0) dist[k] = Math.min(dist[k], dist[k - 1] + 1); if (j > 0) dist[k] = Math.min(dist[k], dist[k - GW] + 1); if (i > 0 && j > 0) dist[k] = Math.min(dist[k], dist[k - GW - 1] + 1.414); if (i < GW - 1 && j > 0) dist[k] = Math.min(dist[k], dist[k - GW + 1] + 1.414); }
-    for (let j = GH - 1; j >= 0; j--) for (let i = GW - 1; i >= 0; i--) { const k = j * GW + i; if (i < GW - 1) dist[k] = Math.min(dist[k], dist[k + 1] + 1); if (j < GH - 1) dist[k] = Math.min(dist[k], dist[k + GW] + 1); if (i < GW - 1 && j < GH - 1) dist[k] = Math.min(dist[k], dist[k + GW + 1] + 1.414); if (i > 0 && j < GH - 1) dist[k] = Math.min(dist[k], dist[k + GW - 1] + 1.414); }
-
-    // ---------- realm seats: farthest-point sampling over land ----------
+    if (!sIdx.length) { bx0 = cont.x - 100; by0 = cont.y - 100; bx1 = cont.x + 100; by1 = cont.y + 100; }
+    const nS = Math.max(1, sIdx.length);
     const seats = [];
-    const pickLand = () => landIdx[Math.floor(R() * landIdx.length)] ?? 0;
+    const pickLand = () => sIdx[Math.floor(R() * sIdx.length)] ?? 0;
     seats.push(pickLand());
     while (seats.length < K) {
       let best = seats[0], bd = -1;
       for (let s = 0; s < 60; s++) {
-        const c = pickLand(), cx = c % GW, cy = (c / GW) | 0;
-        const d = Math.min(...seats.map((q) => Math.hypot(cx - (q % GW), cy - ((q / GW) | 0))));
+        const c = pickLand(), cx = c % SW, cy = (c / SW) | 0;
+        const d = Math.min(...seats.map((q) => Math.hypot(cx - (q % SW), cy - ((q / SW) | 0))));
         if (d > bd) { bd = d; best = c; }
       }
       seats.push(best);
     }
-    const seatXY = seats.map((q) => [(q % GW) * CS, ((q / GW) | 0) * CS]);
-    // warped distances, precomputed per land cell
-    const D = new Float32Array(nLand * K);
-    landIdx.forEach((k, n) => {
-      const x = (k % GW) * CS, y = ((k / GW) | 0) * CS;
-      const wx = x + (fbm(x / 150, y / 150, s2 + 11) - 0.5) * 170, wy = y + (fbm(x / 150 + 5, y / 150 + 7, s2 + 11) - 0.5) * 170;
-      for (let f = 0; f < K; f++) D[n * K + f] = Math.hypot(wx - seatXY[f][0], wy - seatXY[f][1]);
-    });
+    const seatXY = seats.map((q) => [((q % SW) + 0.5) * WS, (((q / SW) | 0) + 0.5) * WS]);
+    const DS = new Float32Array(nS * K);
+    sIdx.forEach((k, n) => warpedDist(((k % SW) + 0.5) * WS, (((k / SW) | 0) + 0.5) * WS, DS, n * K));
     // strength curves: each realm swells and recedes on its own rhythm
     const amp = Math.min(cont.rx, cont.ry) * 0.62;
     const ph = names.map(() => [R() * 6.28, 0.6 + R() * 0.9, R() * 100, (R() - 0.5) * 1.2]);
@@ -132,6 +125,51 @@ export default {
       const [a, fr, nz, trend] = ph[f];
       return amp * (0.55 * Math.sin(a + u * fr * 6.28) + 0.9 * (noise1(u * 2.6 + nz, seed) - 0.5) * 2 + trend * u);
     };
+
+    // ---------- fit the world into this aspect ----------
+    // Largest scale (then the most central offset) at which no land falls under a panel or outside the frame.
+    const inner = { x: 52, y: 52, w: W - 104, h: H - 104 };
+    const landAtWorld = (x, y) => { const i = Math.floor(x / WS), j = Math.floor(y / WS); return i >= 0 && j >= 0 && i < SW && j < SH && sLand[j * SW + i] === 1; };
+    const probes = panels.map((r) => { const M = 26, pts = []; for (let y = r.y - M; y <= r.y + r.h + M; y += 16) for (let x = r.x - M; x <= r.x + r.w + M; x += 16) pts.push([x, y]); return pts; }).flat();
+    const fit = (() => {
+      const bw = bx1 - bx0, bh = by1 - by0;
+      let sc = Math.min(inner.w / bw, inner.h / bh);
+      for (let step = 0; step < 40; step++, sc *= 0.96) {
+        const oxA = inner.x - bx0 * sc, oxB = inner.x + inner.w - bx1 * sc, oyA = inner.y - by0 * sc, oyB = inner.y + inner.h - by1 * sc;
+        const oxC = (oxA + oxB) / 2, oyC = (oyA + oyB) / 2;
+        let best = null, bd = Infinity;
+        for (let a = 0; a <= 20; a++) for (let b = 0; b <= 14; b++) {
+          const ox = lerp(oxA, oxB, a / 20), oy = lerp(oyA, oyB, b / 14), d = Math.hypot(ox - oxC, oy - oyC);
+          if (d >= bd) continue;
+          if (probes.some(([x, y]) => landAtWorld((x - ox) / sc, (y - oy) / sc))) continue;
+          best = { s: sc, ox, oy }; bd = d;
+        }
+        if (best) return best;
+      }
+      const s = Math.min(inner.w / bw, inner.h / bh) * 0.5;
+      return { s, ox: W / 2 - ((bx0 + bx1) / 2) * s, oy: H / 2 - ((by0 + by1) / 2) * s };
+    })();
+    const toS = (x, y) => [x * fit.s + fit.ox, y * fit.s + fit.oy];
+    const toW = (x, y) => [(x - fit.ox) / fit.s, (y - fit.oy) / fit.s];
+    const [ccx, ccy] = toS((bx0 + bx1) / 2, (by0 + by1) / 2); // camera centre: middle of the continent
+
+    // ---------- render grid (screen) sampled from the world ----------
+    const CS = 4, GW = Math.ceil(W / CS), GH = Math.ceil(H / CS);
+    const land = new Uint8Array(GW * GH), height = new Float32Array(GW * GH);
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const [x, y] = toW(i * CS, j * CS), h = heightAt(x, y);
+      height[j * GW + i] = h; land[j * GW + i] = h > 0.02 ? 1 : 0;
+    }
+    const landIdx = []; for (let k = 0; k < land.length; k++) if (land[k]) landIdx.push(k);
+    const nLand = landIdx.length;
+    const D = new Float32Array(nLand * K);
+    landIdx.forEach((k, n) => { const [x, y] = toW((k % GW) * CS, ((k / GW) | 0) * CS); warpedDist(x, y, D, n * K); });
+
+    // distance to coast (sea side, for ripple lines) via two-pass chamfer
+    const dist = new Float32Array(GW * GH).fill(1e9);
+    for (let k = 0; k < land.length; k++) if (land[k]) dist[k] = 0;
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const k = j * GW + i; if (i > 0) dist[k] = Math.min(dist[k], dist[k - 1] + 1); if (j > 0) dist[k] = Math.min(dist[k], dist[k - GW] + 1); if (i > 0 && j > 0) dist[k] = Math.min(dist[k], dist[k - GW - 1] + 1.414); if (i < GW - 1 && j > 0) dist[k] = Math.min(dist[k], dist[k - GW + 1] + 1.414); }
+    for (let j = GH - 1; j >= 0; j--) for (let i = GW - 1; i >= 0; i--) { const k = j * GW + i; if (i < GW - 1) dist[k] = Math.min(dist[k], dist[k + 1] + 1); if (j < GH - 1) dist[k] = Math.min(dist[k], dist[k + GW] + 1); if (i < GW - 1 && j < GH - 1) dist[k] = Math.min(dist[k], dist[k + GW + 1] + 1.414); if (i > 0 && j < GH - 1) dist[k] = Math.min(dist[k], dist[k + GW - 1] + 1.414); }
 
     // ---------- static parchment layers ----------
     const base = makeCanvas(W, H), bg = base.getContext('2d');
@@ -165,10 +203,10 @@ export default {
       // mountains
       const mr = rng(seed + 9);
       bg.lineJoin = 'round';
-      for (let n = 0; n < 900; n++) {
-        const k = landIdx[Math.floor(mr() * landIdx.length)]; if (k == null) break;
-        if (height[k] < 0.3 || dist[k] > 0 && !land[k]) continue;
-        const x = (k % GW) * CS, y = ((k / GW) | 0) * CS, s = 9 + mr() * 8;
+      for (let n = 0; n < 900; n++) { // placed in world space so every aspect shows the same ranges
+        const k = sIdx[Math.floor(mr() * sIdx.length)]; if (k == null) break;
+        const [x, y] = toS(((k % SW) + 0.5) * WS + (mr() - 0.5) * WS, (((k / SW) | 0) + 0.5) * WS + (mr() - 0.5) * WS), s = (9 + mr() * 8) * clamp(fit.s, 0.75, 1.25);
+        if (sHeight[k] < 0.3) continue;
         bg.beginPath(); bg.moveTo(x - s, y + s * 0.5); bg.lineTo(x, y - s * 0.7); bg.lineTo(x + s, y + s * 0.5);
         bg.fillStyle = rgba(PARCH, 0.75); bg.fill(); bg.strokeStyle = rgba(INK, 0.55); bg.lineWidth = 2; bg.stroke();
         bg.beginPath(); bg.moveTo(x, y - s * 0.7); bg.lineTo(x + s * 0.3, y + s * 0.5); bg.strokeStyle = rgba(INK, 0.25); bg.stroke();
@@ -184,23 +222,58 @@ export default {
       for (let x = 34; x < W - 34; x += 40) { bg.beginPath(); bg.moveTo(x, 22); bg.lineTo(x, 34); bg.moveTo(x, H - 34); bg.lineTo(x, H - 22); bg.stroke(); }
       for (let y = 34; y < H - 34; y += 40) { bg.beginPath(); bg.moveTo(22, y); bg.lineTo(34, y); bg.moveTo(W - 34, y); bg.lineTo(W - 22, y); bg.stroke(); }
     }
-    // compass rose (drawn per frame for a slow spin of the needle)
-    const compass = portrait ? { x: W * 0.83, y: H * 0.6, r: 66 } : { x: W * 0.69, y: H * 0.86, r: 64 };
+    // compass rose (drawn per frame for a slow spin of the needle): first candidate spot that is open sea,
+    // clear of every panel
+    const compass = (() => {
+      const r = portrait ? 66 : 64;
+      const cands = portrait ? [[0.83, 0.6], [0.17, 0.6], [0.83, 0.5], [0.17, 0.5], [0.83, 0.42]]
+        : square ? [[0.1, 0.42], [0.62, 0.86], [0.1, 0.84], [0.62, 0.3], [0.5, 0.86]]
+          : [[0.69, 0.86], [0.52, 0.12], [0.1, 0.86], [0.69, 0.6], [0.52, 0.86]];
+      const free = (x, y) => {
+        if (panels.some((q) => x + r + 14 > q.x && x - r - 14 < q.x + q.w && y + r + 14 > q.y && y - r - 14 < q.y + q.h)) return false;
+        if (x - r < inner.x || y - r < inner.y || x + r > inner.x + inner.w || y + r > inner.y + inner.h) return false;
+        for (let a = 0; a < 24; a++) for (const rr of [0, r * 0.35, r * 0.7, r + 6, r + 24]) {
+          const px = x + Math.cos(a * 0.262) * rr, py = y + Math.sin(a * 0.262) * rr, i = Math.floor(px / CS), j = Math.floor(py / CS);
+          if (i >= 0 && j >= 0 && i < GW && j < GH && land[j * GW + i]) return false;
+        }
+        return true;
+      };
+      for (const [fx, fy] of cands) if (free(W * fx, H * fy)) return { x: W * fx, y: H * fy, r };
+      // none of the designed spots is open sea: scan for the nearest free spot, or leave the rose out
+      const grid = [];
+      for (let y = inner.y + r; y <= inner.y + inner.h - r; y += 24) for (let x = inner.x + r; x <= inner.x + inner.w - r; x += 24) grid.push([x, y, Math.hypot(x - W * cands[0][0], y - H * cands[0][1])]);
+      grid.sort((a, b) => a[2] - b[2]);
+      const hit = grid.find(([x, y]) => free(x, y));
+      return hit ? { x: hit[0], y: hit[1], r } : { x: -1000, y: -1000, r: 0 };
+    })();
+    const blockers = [...panels, { x: compass.x - compass.r - 10, y: compass.y - compass.r - 10, w: compass.r * 2 + 20, h: compass.r * 2 + 20 }];
 
     // ---------- ownership per frame ----------
     const own = new Int8Array(nLand);
     const wash = makeCanvas(GW, GH), wg = wash.getContext('2d'), wim = wg.createImageData(GW, GH), wd = wim.data;
     const cellOwner = new Int8Array(GW * GH).fill(-1);
+    // world-grid ownership: the facts (shares, centroids, leaders) never depend on the aspect
+    const statsAt = (u) => {
+      const w = names.map((_, f) => strength(f, u));
+      const cnt = new Float64Array(K), sx = new Float64Array(K), sy = new Float64Array(K);
+      for (let n = 0; n < sIdx.length; n++) {
+        let best = 0, bv = 1e18; const o = n * K;
+        for (let f = 0; f < K; f++) { const v = DS[o + f] - w[f]; if (v < bv) { bv = v; best = f; } }
+        const k = sIdx[n]; cnt[best]++; sx[best] += ((k % SW) + 0.5) * WS; sy[best] += (((k / SW) | 0) + 0.5) * WS;
+      }
+      return names.map((_, f) => {
+        const [x, y] = cnt[f] ? toS(sx[f] / cnt[f], sy[f] / cnt[f]) : toS(seatXY[f][0], seatXY[f][1]);
+        return { share: cnt[f] / nS, cx: x, cy: y, n: cnt[f] };
+      });
+    };
     let cacheU = null, cacheStats = null;
     const compute = (u) => {
       if (cacheU === u) return cacheStats;
       const w = names.map((_, f) => strength(f, u));
-      const cnt = new Float64Array(K), sx = new Float64Array(K), sy = new Float64Array(K);
       for (let n = 0; n < nLand; n++) {
         let best = 0, bv = 1e18; const o = n * K;
         for (let f = 0; f < K; f++) { const v = D[o + f] - w[f]; if (v < bv) { bv = v; best = f; } }
-        own[n] = best; const k = landIdx[n]; cellOwner[k] = best;
-        cnt[best]++; sx[best] += k % GW; sy[best] += (k / GW) | 0;
+        own[n] = best; cellOwner[landIdx[n]] = best;
       }
       wd.fill(0);
       for (let n = 0; n < nLand; n++) {
@@ -213,7 +286,7 @@ export default {
       }
       wg.putImageData(wim, 0, 0);
       cacheU = u;
-      cacheStats = names.map((_, f) => ({ share: cnt[f] / nLand, cx: cnt[f] ? (sx[f] / cnt[f]) * CS : seatXY[f][0], cy: cnt[f] ? (sy[f] / cnt[f]) * CS : seatXY[f][1], n: cnt[f] }));
+      cacheStats = statsAt(u);
       return cacheStats;
     };
 
@@ -225,7 +298,7 @@ export default {
     // leader changes as beats
     const shareQuick = (u) => {
       const w = names.map((_, f) => strength(f, u)), cnt = new Float64Array(K);
-      for (let n = 0; n < nLand; n += 3) { let best = 0, bv = 1e18; const o = n * K; for (let f = 0; f < K; f++) { const v = D[o + f] - w[f]; if (v < bv) { bv = v; best = f; } } cnt[best]++; }
+      for (let n = 0; n < sIdx.length; n += 3) { let best = 0, bv = 1e18; const o = n * K; for (let f = 0; f < K; f++) { const v = DS[o + f] - w[f]; if (v < bv) { bv = v; best = f; } } cnt[best]++; }
       return cnt;
     };
     const leaders = []; { let prev = -1; for (let s = 0; s <= 160; s++) { const u = s / 160, c = shareQuick(u); let L = 0; c.forEach((v, f) => { if (v > c[L]) L = f; }); if (L !== prev) { leaders.push({ u, f: L }); prev = L; } } }
@@ -254,7 +327,7 @@ export default {
         const L = leaderAt(u);
         const intro = seg(t, 0, 1.2, ease.outCubic), fin = seg(t, U1, U1 + 0.8, ease.outCubic);
         const z = lerp(1.04, 1.0, seg(t, 0, 1.6, ease.outCubic)) + 0.045 * seg(t, 1.6, 15.5, ease.inOutSine);
-        const cx = cont.x, cy = cont.y;
+        const cx = ccx, cy = ccy;
         g.save();
         g.translate(cx, cy); g.scale(z, z); g.translate(-cx, -cy);
         g.drawImage(base, 0, 0);
@@ -266,7 +339,7 @@ export default {
         }
         // seat markers + labels
         const labs = st.map((q, f) => ({ f, x: q.cx, y: q.cy, share: q.share })).filter((q) => q.share > 0.015);
-        labs.forEach((q) => { q.size = clamp(Math.sqrt(q.share) * (portrait ? 88 : 104), 20, portrait ? 46 : 52); });
+        labs.forEach((q) => { q.size = clamp(Math.sqrt(q.share) * (portrait ? 88 : 104), 20, portrait ? 46 : 52) * clamp(fit.s, 0.8, 1.1); });
         for (let it = 0; it < 6; it++) for (const a of labs) for (const b of labs) {
           if (a === b) continue;
           const dy = a.y - b.y, need = (a.size + b.size) * 0.7;
@@ -276,15 +349,26 @@ export default {
           const k = wk * clamp((q.share - 0.015) * 25);
           const s = String(names[q.f]).toUpperCase();
           { g.save(); g.font = font(800, q.size, 'round'); const hw = Math.min(g.measureText(s).width * 1.12, portrait ? W * 0.5 : W * 0.24) / 2; g.restore();
-            const pad = 60 / z; q.x = clamp(q.x, cx + (pad - cx) / z + hw, cx + (W - pad - cx) / z - hw); }
+            const pad = 60 / z; q.x = clamp(q.x, cx + (pad - cx) / z + hw, cx + (W - pad - cx) / z - hw);
+            // keep the name off the panels and the compass: take the smallest move that clears all of them
+            const bl = blockers.map((b) => ({ x: cx + (b.x - cx) / z, y: cy + (b.y - cy) / z, w: b.w / z, h: b.h / z }));
+            const hh = q.size * 0.62, clear = (x, y) => bl.every((b) => x + hw <= b.x || x - hw >= b.x + b.w || y + hh <= b.y || y - hh >= b.y + b.h);
+            if (!clear(q.x, q.y)) {
+              let best = null, bd = Infinity;
+              for (const b of bl) for (const [x, y] of [[q.x, b.y - hh - 4], [q.x, b.y + b.h + hh + 4], [b.x - hw - 4, q.y], [b.x + b.w + hw + 4, q.y]]) {
+                const d = Math.hypot(x - q.x, y - q.y), sx = cx + (x - cx) * z, sy = cy + (y - cy) * z;
+                if (d < bd && clear(x, y) && sx - hw * z >= inner.x && sx + hw * z <= inner.x + inner.w && sy - hh * z >= inner.y && sy + hh * z <= inner.y + inner.h) { bd = d; best = [x, y]; }
+              }
+              if (best) [q.x, q.y] = best;
+            } }
           const isL = q.f === L && fin > 0;
           text(g, s, q.x, q.y, { size: q.size, weight: 800, family: 'round', color: shade(cols[q.f], -0.55), align: 'center', baseline: 'middle', tracking: q.size * 0.12, alpha: k, maxW: portrait ? W * 0.5 : W * 0.24, stroke: { color: rgba(PARCH, 0.85), width: 6 } });
           if (isL) crown(g, q.x, q.y - q.size * 1.05, q.size * 0.42 * ease.outBack(fin), A);
         });
         g.restore();
 
-        // compass rose
-        {
+        // compass rose (left out when the map leaves no open sea for it)
+        if (compass.r > 0) {
           const { x, y, r } = compass, a = -0.25 + Math.sin(t * 0.6) * 0.04;
           g.save(); g.globalAlpha = intro * 0.9; g.translate(x, y);
           lib.circle(g, 0, 0, r, rgba(PARCH, 0.55), rgba(INK, 0.7), 2); lib.circle(g, 0, 0, r * 0.78, null, rgba(INK, 0.4), 1.5);

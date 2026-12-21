@@ -1,6 +1,8 @@
 // Black Hole Lensing: a full-screen ray-traced black hole. Each pixel's light ray is bent around the hole
 // (Schwarzschild-style geodesic integration in a ShaderMaterial), so the glowing accretion disk wraps over and
 // under the shadow and the starfield warps into an Einstein ring. Captions and callouts are drawn on top.
+import { balanceWords } from './_shared.js';
+
 export default {
   id: 'black-hole',
   title: 'Black Hole Lensing',
@@ -40,7 +42,9 @@ export default {
 
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const fov = portrait ? 60 : 30, tanH = Math.tan((fov * Math.PI) / 360);
+    // 1:1 gets a wider lens than 16:9 so the disk leaves room for type above and below it
+    const sq = !portrait && W / H < 1.2;
+    const fov = portrait ? 60 : sq ? 40 : 30, tanH = Math.tan((fov * Math.PI) / 360);
 
     const uniforms = {
       uTime: { value: 0 }, uAspect: { value: W / H }, uTan: { value: tanH },
@@ -164,7 +168,16 @@ export default {
     const titleBox = portrait ? { w: safe.w, h: 260, max: 104 } : { w: W * 0.5, h: 150, max: 82 };
     const head = fitParagraph(mg, p.title, titleBox.w, titleBox.h, titleBox.max, 28, 700, 'grotesk', 1.04, 2);
     const kick = String(p.kicker || '').toUpperCase();
-    const finTitle = fitParagraph(mg, p.title, W * 0.3, 130, 50, 22, 700, 'grotesk', 1.08, 2);
+    const finW = sq ? safe.w : W * 0.42;
+    const finTitle = fitParagraph(mg, p.title, finW, 130, sq ? 56 : 50, 22, 700, 'grotesk', 1.08, 2);
+    if (finTitle.lines.length > 1) { mg.font = lib.font(700, finTitle.size, 'grotesk'); finTitle.lines = balanceWords(lib, mg, finTitle.lines, finW); }
+    // a soft dark pool behind a block of type, so it reads even over the brightest part of the disk
+    const scrim = (g, x, y, rx, ry, a) => {
+      if (a <= 0) return;
+      g.save(); g.translate(x, y); g.scale(1, ry / rx);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx); gr.addColorStop(0, `rgba(0,0,0,${0.62 * a})`); gr.addColorStop(0.55, `rgba(0,0,0,${0.4 * a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(-rx, -rx, rx * 2, rx * 2); g.restore();
+    };
     const statStr = countUp(p.statValue, 1, { compact: p.statValue >= 1e6 });
     const statSize = fitText(mg, statStr, portrait ? safe.w : W * 0.6, portrait ? 230 : 190, 40, 400, 'bebas');
     const statLab = fitParagraph(mg, p.statLabel, portrait ? safe.w : W * 0.6, portrait ? 130 : 70, portrait ? 52 : 40, 18, 500, 'grotesk', 1.15, 2);
@@ -184,7 +197,7 @@ export default {
         uniforms.uDisk.value = lerp(0.12, 1, seg(t, 0, 1.0, ease.outCubic));
         uniforms.uFlash.value = Math.exp(-Math.max(0, t - 0.85) * 3.5) * seg(t, 0.5, 0.85) + 0.35 * Math.exp(-Math.max(0, t - 11.0) * 2.5) * seg(t, 10.8, 11.0);
         uniforms.uStars.value = lerp(0.6, 1, seg(t, 0, 2));
-        uniforms.uShift.value = (portrait ? 0.16 : 0.2) * seg(t, 10.2, 12.0, ease.inOutCubic);
+        uniforms.uShift.value = (portrait ? 0.16 : sq ? 0.1 : 0.2) * seg(t, 10.2, 12.0, ease.inOutCubic);
       },
       draw(g, t) {
         const c0 = proj(0, 0, 0), rs = shadowPx();
@@ -203,6 +216,12 @@ export default {
         const bot = g.createLinearGradient(0, H * 0.62, 0, H); bot.addColorStop(0, 'rgba(0,0,0,0)'); bot.addColorStop(1, 'rgba(0,0,0,.7)');
         g.fillStyle = bot; g.fillRect(0, H * 0.62, W, H * 0.38);
 
+        // dark pool behind the top-left type block (title during the hook, title + kicker in the finale)
+        {
+          const headW = (sq || !portrait) ? Math.min(W * 0.62, safe.w) : safe.w;
+          const tVis = seg(t, 0.25, 1.2) * (1 - seg(t, 8.8, 9.6)), fVis = seg(t, 11.2, 12.2);
+          if (!portrait) scrim(g, safe.x + headW * 0.35, safe.y + 70, headW * 0.75, 190, Math.max(tVis, fVis) * (sq ? 1 : 0.8));
+        }
         // ---------- title block (hook, then steps aside for the finale) ----------
         const tIn = seg(t, 0.25, 1.2, ease.outCubic), tOut = seg(t, 8.8, 9.6, ease.inCubic);
         const ty = portrait ? safe.y + 20 : safe.y + 4;
@@ -236,6 +255,7 @@ export default {
           g.save(); g.font = lib.font(600, sz, 'grotesk'); const tw = g.measureText(c.label).width; g.restore();
           const elbowX = right ? lx - tw - 30 : lx + tw + 30;
           const line = seg(t, c.at, c.at + 0.6, ease.inOutCubic);
+          scrim(g, right ? lx - tw / 2 : lx + tw / 2, ly + 6, tw * 0.8 + 40, sz * 2.2, k * 0.9);
           g.save(); g.globalAlpha = k;
           g.strokeStyle = rgba('#ffffff', 0.75); g.lineWidth = 2;
           const pts = [[ax, ay], [elbowX, ly + 14], [right ? lx - tw - 8 : lx + tw + 8, ly + 14]];

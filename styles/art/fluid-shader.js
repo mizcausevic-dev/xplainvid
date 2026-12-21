@@ -121,8 +121,27 @@ export default {
     const TP = fitParagraph(m, title, tBox.w, tBox.h, maxT, 30, 700, 'grotesk', 1.02, portrait ? 4 : 3);
     const tBottom = tBox.y + tBox.h;
     const tTop = tBottom - TP.lines.length * TP.lineHeight;
+    // formula chrome (bottom right): measured so the subline never runs into it
+    const fs = portrait ? 22 : 20;
+    const formula = 'f(p) = fbm(p + w·fbm(p + w·fbm(p)))';
+    m.font = font(400, fs, 'mono');
+    const formulaW = m.measureText(formula).width;
     const subSize = portrait ? 40 : 36;
-    const SP = fitParagraph(m, sub, portrait ? safe.w : W * 0.5, subSize * 2.6, subSize, 18, 500, 'sans', 1.3, 2);
+    const subW = portrait ? safe.w : Math.min(W * 0.5, safe.w - formulaW - 48);
+    const SP = fitParagraph(m, sub, subW, subSize * 2.6, subSize, 18, 500, 'sans', 1.3, 2);
+    // kicker + palette chips: chips share the kicker row only when both fit with a gap, else they drop to a second row
+    const ks = portrait ? 30 : 26;
+    const kMaxW = safe.w * (portrait ? 0.82 : 0.55);
+    m.font = font(700, ks, 'mono');
+    const kStr = kicker.toUpperCase();
+    const kickerW = kStr ? Math.min(kMaxW, m.measureText(kStr).width + 4 * Math.max(0, [...kStr].length - 1)) : 0;
+    const chipGap = portrait ? 210 : 190, chipCS = portrait ? 26 : 22;
+    m.font = font(500, chipCS, 'mono');
+    const chipLabelW = Math.max(...[A, B, C].map((c) => m.measureText(c.toUpperCase()).width));
+    const chipsW = chipGap * 2 + 44 + chipLabelW;
+    const chipsInline = !portrait && safe.x + 52 + kickerW + 48 <= safe.x + safe.w - chipsW;
+    const chipX = (i) => (chipsInline ? safe.x + safe.w - chipsW + i * chipGap : safe.x + i * chipGap);
+    const chipY = chipsInline ? safe.y + ks - 18 : safe.y + ks + (portrait ? 50 : 40);
 
     return {
       scene, camera,
@@ -156,23 +175,22 @@ export default {
         g.restore();
 
         // kicker
-        const ks = portrait ? 30 : 26;
         const kk = seg(t, 0.9, 1.6, ease.outCubic);
         if (kk > 0 && kicker) {
           const ky = portrait ? safe.y + ks : safe.y + ks;
           g.save(); g.globalAlpha = kk;
           g.fillStyle = '#ffffff'; g.fillRect(safe.x, ky - ks * 0.38, 36 * kk, 3);
-          text(g, kicker.toUpperCase(), safe.x + 52, ky, { size: ks, weight: 700, family: 'mono', color: '#ffffff', tracking: 4, baseline: 'middle', maxW: safe.w * (portrait ? 0.82 : 0.55) });
+          text(g, kStr, safe.x + 52, ky, { size: ks, weight: 700, family: 'mono', color: '#ffffff', tracking: 4, baseline: 'middle', maxW: kMaxW });
           g.restore();
         }
         // palette chips (decorative: show the live colours)
         const ck = seg(t, 4.6, 5.4, ease.outCubic);
         if (ck > 0) {
-          const cs = portrait ? 26 : 22, cols = [A, B, C];
+          const cs = chipCS, cols = [A, B, C];
           cols.forEach((c, i) => {
             const k = seg(t, 4.6 + i * 0.12, 5.2 + i * 0.12, ease.outBack);
             if (k <= 0) return;
-            const x = portrait ? safe.x + i * 210 : safe.x + safe.w - (2 - i) * 190 - 160, y = portrait ? safe.y + 80 : safe.y + ks - 18;
+            const x = chipX(i), y = chipY;
             g.save(); g.globalAlpha = clamp(k);
             g.beginPath(); g.arc(x + 16, y + 18, 16 * clamp(k, 0, 1.2), 0, Math.PI * 2); g.fillStyle = c; g.fill();
             g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.stroke();
@@ -207,10 +225,9 @@ export default {
         // formula chrome
         const fx = seg(t, 2.4, 3.2);
         if (fx > 0) {
-          const fs = portrait ? 22 : 20;
           const x = portrait ? safe.x + safe.w : safe.x + safe.w, y = portrait ? safe.y + safe.h : safe.y + safe.h;
           g.save(); g.globalAlpha = 0.7 * fx;
-          text(g, 'f(p) = fbm(p + w·fbm(p + w·fbm(p)))', x, y - fs * 1.5, { size: fs, weight: 400, family: 'mono', color: '#ffffff', align: 'right' });
+          text(g, formula, x, y - fs * 1.5, { size: fs, weight: 400, family: 'mono', color: '#ffffff', align: 'right' });
           text(g, `t = ${t.toFixed(2)}   zoom ${(uniforms.uZoom.value).toFixed(3)}`, x, y, { size: fs, weight: 400, family: 'mono', color: 'rgba(255,255,255,.7)', align: 'right' });
           g.restore();
         }

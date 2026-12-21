@@ -1,5 +1,5 @@
 // Studio Laptop Reveal: a machined laptop opens on a turntable under soft studio light.
-// Its live screen draws the product name; the camera orbits, then settles for the install line.
+// Its live screen draws the product name; the camera orbits, then settles for the call-to-action line.
 export default {
   id: 'laptop-reveal',
   title: 'Studio Laptop Reveal',
@@ -14,20 +14,26 @@ export default {
   fields: [
     { key: 'title', label: 'Product name', type: 'text', max: 24 },
     { key: 'tagline', label: 'Tagline', type: 'text', max: 60 },
-    { key: 'cta', label: 'Install / CTA line', type: 'text', max: 44 },
+    { key: 'cta', label: 'Call to action', type: 'text', max: 44 },
     { key: 'accent', label: 'Screen accent', type: 'color' },
   ],
-  defaults: { title: 'XplainVid', tagline: 'Explainer videos, rendered from code.', cta: 'npx xplainvid studio', accent: '#3b6cff' },
+  defaults: { title: 'XplainVid', tagline: 'Explainer videos, rendered from code.', cta: 'Free and open source', accent: '#3b6cff' },
   prompt: 'Make a 14-second Studio Laptop Reveal for {title}: the lid opens, the screen shows the product name, orbit once, finish on "{cta}".',
   sfx: () => [{ t: 0.8, id: 'whoosh' }, { t: 2.2, id: 'click' }, { t: 9.6, id: 'riser' }, { t: 11, id: 'ding' }],
 
-  setup({ W, H, portrait, p, lib, THREE, kit, renderer }) {
+  setup({ W, H, portrait, p, lib, safe, THREE, kit, renderer }) {
     const { ease, seg, lerp, text, rgba, fitText, mixColor } = lib;
     const scene = new THREE.Scene();
     kit.envMap(renderer, scene, 0.6);
-    const lights = kit.studio(scene, { bg: '#f1eee9', key: 3.1, fill: 0.36, rim: 0.9, shadowSize: 4.2, floorSize: 60, keyPos: [4.5, 9, 5] });
+    // Camera keys below are authored for 16:9, where the turning laptop spans about 68% of the frame's half-width.
+    // On-screen size scales with H / (W * distance), so narrower frames (1:1, 9:16) pull every key back along
+    // its own view direction by `reach` until the widest pose still fits inside the side margins.
+    // The floor (and with it the studio fog band) grows by the same factor so the longer throw is not fogged out.
+    const reach = Math.max(1, 1.41 * H / W);
+    const lights = kit.studio(scene, { bg: '#f1eee9', key: 3.1, fill: 0.36, rim: 0.9, shadowSize: 4.2, floorSize: 60 * reach, keyPos: [4.5, 9, 5] });
     lights.key.shadow.radius = 4;
-    const camera = kit.makeCamera(W, H, 30);
+    // fixed vertical FOV for every aspect; narrower frames get a longer camera throw instead (see keysPath)
+    const camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 400);
 
     // turntable
     const table = kit.mesh(new THREE.CylinderGeometry(3.2, 3.3, 0.22, 96), kit.matte('#e7e3dd', { roughness: 0.6 }));
@@ -85,32 +91,54 @@ export default {
     display.position.set(0, 1.08, 0.043); hinge.add(display);
     const glowLight = new THREE.PointLight(p.accent, 0, 4); glowLight.position.set(0, 1.0, 0.8); hinge.add(glowLight);
 
-    const keysPath = portrait
-      ? [{ t: 0, pos: [0.6, 4.6, 9.4], look: [0, 0.65, -0.2] }, { t: 4, pos: [4.4, 3.2, 8.4], look: [0.25, 1.0, -0.6] }, { t: 9, pos: [-4.6, 2.9, 7.9], look: [-0.25, 1.05, -0.6] }, { t: 14, pos: [0, 2.6, 8.0], look: [0, 1.12, -0.45] }]
-      : [{ t: 0, pos: [1.2, 3.4, 8.4], look: [0, 0.6, 0] }, { t: 4, pos: [4.2, 2.4, 6.2], look: [0, 1.0, 0] }, { t: 9, pos: [-4.6, 2.2, 5.8], look: [0, 1.1, 0] }, { t: 14, pos: [0, 2.1, 7.4], look: [0, 1.25, 0] }];
+    const keysPath = [
+      { t: 0, pos: [1.2, 3.4, 8.4], look: [0, 0.6, 0] }, { t: 4, pos: [4.2, 2.4, 6.2], look: [0, 1.0, 0] },
+      { t: 9, pos: [-4.6, 2.2, 6.2], look: [0, 0.95, 0] }, { t: 14, pos: [0, 2.1, 8.2], look: [0, 1.0, 0] },
+    ].map((k) => ({ t: k.t, look: k.look, pos: k.pos.map((v, i) => k.look[i] + (v - k.look[i]) * reach) }));
+
+    const pose = (t) => {
+      const open = seg(t, 0.8, 2.6, ease.inOutCubic);
+      hinge.rotation.x = lerp(Math.PI / 2 - 0.02, -0.28, open);
+      rig.rotation.y = lerp(-0.5, 0.18, seg(t, 0, 10, ease.inOutSine)) - 0.18 * seg(t, 10, 14, ease.inOutSine);
+      table.rotation.y = rig.rotation.y;
+      contact.rotation.z = rig.rotation.y;
+      kit.cameraPath(camera, keysPath, t);
+      return open;
+    };
+
+    // CTA pill: sized per aspect, and parked just below the lowest projected point of the laptop base over the
+    // whole time it is on screen (sampled once here, so it never covers the laptop and stays still).
+    const CTA_T0 = 10.4;
+    const ctaSize = portrait ? 46 : H < W ? 36 : 40, ctaH = ctaSize * 1.9;
+    const corner = new THREE.Vector3();
+    let baseBottom = 0;
+    for (let s = CTA_T0; s <= 14.001; s += 0.2) {
+      pose(s); rig.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+      for (const x of [-1.6, 1.6]) for (const z of [-1.1, 1.1]) {
+        corner.set(x, 0, z).applyMatrix4(rig.matrixWorld);
+        baseBottom = Math.max(baseBottom, kit.project(corner, camera, W, H).y);
+      }
+    }
+    const safeBottom = safe.y + safe.h;
+    const ctaY = Math.min(Math.max(baseBottom + (portrait ? 56 : 16) + ctaH / 2, H * 0.5), safeBottom - ctaH / 2);
 
     return {
       scene, camera,
       update(t) {
-        const open = seg(t, 0.8, 2.6, ease.inOutCubic);
-        hinge.rotation.x = lerp(Math.PI / 2 - 0.02, -0.28, open);
-        rig.rotation.y = lerp(-0.5, 0.18, seg(t, 0, 10, ease.inOutSine)) - 0.18 * seg(t, 10, 14, ease.inOutSine);
-        table.rotation.y = rig.rotation.y;
-        contact.rotation.z = rig.rotation.y;
+        const open = pose(t);
         rimGlow.material.emissiveIntensity = 0.6 + 1.4 * open + 0.6 * seg(t, 10.2, 11.2, ease.outCubic);
         glowLight.intensity = 3 * open;
         screen.redraw(t);
-        kit.cameraPath(camera, keysPath, t);
       },
       draw(g, t) {
         // CTA lower third
-        const k = seg(t, 10.4, 11.2, ease.outExpo);
-        if (k > 0) {
-          const y = portrait ? H * 0.86 : H * 0.88, size = portrait ? 46 : 40;
+        const k = seg(t, CTA_T0, 11.2, ease.outExpo);
+        if (k > 0 && String(p.cta).trim()) {
+          const size = ctaSize, y = ctaY;
           g.save(); g.globalAlpha = k; g.translate(0, (1 - k) * 30);
-          g.font = lib.font(600, size, 'mono'); const w = Math.min(W * 0.86, g.measureText(p.cta).width + 64);
-          lib.fillRoundRect(g, W / 2 - w / 2, y - size * 1.05, w, size * 1.9, size * 0.95, '#16171b');
-          text(g, p.cta, W / 2, y, { size, weight: 600, family: 'mono', color: '#ffffff', align: 'center', baseline: 'middle', maxW: w - 64 });
+          g.font = lib.font(600, size, 'mono'); const w = Math.min(safe.w, g.measureText(p.cta).width + size * 1.6);
+          lib.fillRoundRect(g, W / 2 - w / 2, y - ctaH / 2, w, ctaH, ctaH / 2, '#16171b');
+          text(g, p.cta, W / 2, y, { size, weight: 600, family: 'mono', color: '#ffffff', align: 'center', baseline: 'middle', maxW: w - size * 1.6 });
           g.restore();
         }
         // tagline: opens the piece, returns larger for the held final frame

@@ -46,6 +46,10 @@ export default {
     const layers = [0, 1, 2].map((i) => String((p.layers || [])[i] ?? '').trim());
     const calls = (p.callouts || []).map((s) => String(s).trim()).filter(Boolean).slice(0, 4);
     const S = lib.safeArea(W, H);
+    // square-ish frames keep the landscape panel layout but need a longer camera throw (on-screen width scales
+    // with H / (W * distance)) and stack their callouts above/below the panels like portrait does
+    const square = !portrait && H / W > 0.8;
+    const reach = portrait ? 1 : Math.max(1, 1.42 * H / W);
 
     // ---------- scene ----------
     const scene = new THREE.Scene();
@@ -72,7 +76,7 @@ export default {
       for (let i = 0; i < 220; i++) { g.fillStyle = `rgba(220,235,255,${r.range(0.05, 0.35)})`; g.fillRect(r() * w, r() * h * 0.8, 1.5, 1.5); }
     });
     dome.texture.colorSpace = THREE.SRGBColorSpace;
-    const domeMesh = new THREE.Mesh(new THREE.SphereGeometry(40, 48, 24), new THREE.MeshBasicMaterial({ map: dome.texture, side: THREE.BackSide, toneMapped: false }));
+    const domeMesh = new THREE.Mesh(new THREE.SphereGeometry(40 * reach, 48, 24), new THREE.MeshBasicMaterial({ map: dome.texture, side: THREE.BackSide, toneMapped: false }));
     scene.add(domeMesh);
     // glowing orbs behind the back layer: seen only through the frosting
     const ui = new THREE.Group(); scene.add(ui);
@@ -228,13 +232,15 @@ export default {
     });
 
     // callout anchors in panel-local units (fractions of the panel, origin at panel centre)
-    const anchorDefs = portrait
+    const anchorDefs = square
+      ? [{ panel: 0, u: 0.38, v: 0.28, side: 'top', slot: 1 }, { panel: 1, u: 0.0, v: -0.08, side: 'bottom', slot: 0 }, { panel: 2, u: 0.2, v: -0.05, side: 'bottom', slot: 1 }, { panel: 0, u: -0.3, v: 0.4, side: 'top', slot: 0 }]
+      : portrait
       ? [{ panel: 0, u: -0.2, v: 0.3, side: 'top', slot: 0 }, { panel: 1, u: -0.05, v: -0.1, side: 'bottom', slot: 0 }, { panel: 2, u: 0.26, v: 0.3, side: 'top', slot: 1 }, { panel: 0, u: 0.32, v: -0.45, side: 'bottom', slot: 1 }]
       : [{ panel: 0, u: 0.38, v: 0.28, side: 'right' }, { panel: 1, u: 0.0, v: -0.08, side: 'left' }, { panel: 2, u: 0.2, v: -0.05, side: 'right' }, { panel: 0, u: -0.3, v: 0.4, side: 'left' }];
 
     // ---------- camera choreography ----------
     const camera = kit.makeCamera(W, H, 30);
-    const R0 = portrait ? 10.2 : 9.0, RF = portrait ? 8.4 : 9.2, lookY = portrait ? 0.22 : 0.16;
+    const R0 = portrait ? 10.2 : 9.0 * reach, RF = portrait ? 8.4 : 9.2 * reach, lookY = portrait ? 0.22 : 0.16;
     const SIDE = portrait ? { ang0: 0.8, ang1: 0.58, h: 4.4, look: [0.25, 1.55, -0.6] } : { ang0: 1.25, ang1: 1.02, h: 1.5, look: [0, -0.5, -0.55] };
     const T = { swing: [4.5, 7.0], call0: 7.2, callGap: 0.85, callOut: 10.7, hero: 11.0 };
     const tmp = new THREE.Vector3();
@@ -252,9 +258,10 @@ export default {
         const hero = seg(t, T.hero, T.hero + 2.2, ease.inOutCubic);
         st.spread = spreadAt(t);
         const ang = lerp(lerp(SIDE.ang0, SIDE.ang1, intro), 0, swing);
-        const rad = lerp(lerp(R0 + 1.4, R0, seg(t, 0, 2.2, ease.outCubic)), RF, swing) - hero * 0.3;
+        const rad = lerp(lerp(R0 + 1.4 * reach, R0, seg(t, 0, 2.2, ease.outCubic)), RF, swing) - hero * 0.3 * reach;
         const hgt = lerp(SIDE.h, 0.25, swing) + wobble(t, 0.25, 3) * 0.06;
-        const lx = lerp(SIDE.look[0], 0, swing), ly = lerp(SIDE.look[1], lookY, swing), lz = lerp(SIDE.look[2], 0, swing);
+        // hero: the landscape/square camera drops a little so the composed group rises clear of the CTA pill
+        const lx = lerp(SIDE.look[0], 0, swing), ly = lerp(SIDE.look[1], lookY, swing) - (portrait ? 0 : 0.15 * reach * hero), lz = lerp(SIDE.look[2], 0, swing);
         camera.position.set(lx + Math.sin(ang) * rad, ly + hgt, lz + Math.cos(ang) * rad);
         camera.lookAt(lx, ly, lz);
         // hero: the composed interface tilts into a gentle three-quarter view
@@ -303,8 +310,11 @@ export default {
               if (bx < b.x + b.w + 8 && bx + bw + 8 > b.x && ly - bh / 2 < b.y + b.h / 2 + 8 && ly + bh / 2 + 8 > b.y - b.h / 2) ly = b.y - b.h - 12;
             }
             placed.push({ x: bx, y: ly, w: bw, h: bh });
-            g.strokeStyle = rgba(INK, 0.7); g.lineWidth = 2; g.setLineDash([6, 6]);
-            g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(a.x, ly + bh / 2); g.stroke(); g.setLineDash([]);
+            // explicit dash segments (setLineDash rasterizes slightly differently depending on prior canvas use)
+            g.strokeStyle = rgba(INK, 0.7); g.lineWidth = 2; g.beginPath();
+            { const y0 = a.y, y1 = ly + bh / 2, dir = Math.sign(y1 - y0) || 1, len = Math.abs(y1 - y0);
+              for (let d = 0; d < len; d += 12) { g.moveTo(a.x, y0 + dir * d); g.lineTo(a.x, y0 + dir * Math.min(d + 6, len)); } }
+            g.stroke();
             lib.circle(g, a.x, a.y, 7, A);
             g.translate(0, (1 - clamp(k)) * 16);
             fillRoundRect(g, bx, ly - bh / 2, bw, bh, bh / 2, 'rgba(8,14,36,0.72)', rgba(A, 0.65), 2);
@@ -346,7 +356,15 @@ export default {
           const para = fitParagraph(g, p.tagline, W * (portrait ? 0.84 : 0.6), portrait ? 120 : 60, portrait ? 44 : 38, 18, 500, FAM, 1.2, 2);
           para.lines.forEach((ln, i) => text(g, ln, W / 2, topY + sz * 1.12 + para.lineHeight * (i + 0.7), { size: para.size, weight: 500, family: FAM, color: rgba(INK, 0.78), align: 'center', baseline: 'middle' }));
           g.restore();
-          drawCta(g, W / 2, portrait ? S.y + S.h - 40 : H * 0.905, portrait ? 42 : 36, seg(t, T.hero + 0.6, T.hero + 1.3, ease.outBack));
+          // CTA sits in the lower band, but never over the panels: drop it below their projected bottom edge
+          const cs = portrait ? 42 : 36;
+          let panelBottom = 0;
+          panels.forEach((pn) => {
+            pn.grp.updateMatrixWorld(true);
+            for (const sx of [-0.5, 0.5]) panelBottom = Math.max(panelBottom, proj(tmp.set(sx * pn.d.w, -pn.d.h / 2, TH / 2).applyMatrix4(pn.grp.matrixWorld)).y);
+          });
+          const ctaY = clamp(Math.max(portrait ? S.y + S.h - 40 : square ? S.y + S.h - cs : H * 0.905, panelBottom + 16 + cs), 0, H - cs - 12);
+          drawCta(g, W / 2, ctaY, cs, seg(t, T.hero + 0.6, T.hero + 1.3, ease.outBack));
         }
         // hook glint: a diagonal light sweep across frame
         const sw = seg(t, 0.5, 1.7, ease.inOutSine);
@@ -366,7 +384,7 @@ export default {
 
     function drawCallout(g, i, label, a, side, k, t) {
       const fs = portrait ? 32 : 28;
-      const colW = portrait ? W * 0.4 : W * 0.19;
+      const colW = portrait ? W * 0.4 : square ? W * 0.42 : W * 0.19;
       const para = fitParagraph(g, label, colW - 36, fs * 3.6, fs, 18, 600, FAM, 1.22, 3);
       const bh = para.lines.length * para.lineHeight + 64, bw = colW;
       let bx, by, ex, ey; // box position + elbow end

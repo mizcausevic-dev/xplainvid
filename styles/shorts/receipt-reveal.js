@@ -73,9 +73,12 @@ export default {
     const sub = items.reduce((s, it) => s + it.price, 0);
     const taxV = sub * (Number(p.tax) || 0) / 100, total = sub + taxV;
     const mg = measurer();
+    // Stacked layout (headline on top, printer below, verdict taped on the receipt) for portrait AND square:
+    // a square frame has no room for the landscape side column next to a full-size receipt.
+    const square = !portrait && W / H < 1.4, stack = portrait || square;
 
     // ---- receipt pre-render ----
-    const PW = portrait ? Math.round(W * 0.78) : 700;
+    const PW = portrait ? Math.round(W * 0.78) : square ? Math.round(W * 0.66) : 700;
     const fs = Math.round(PW * 0.044), LH = Math.round(fs * 1.6), mx = Math.round(PW * 0.075), cw = PW - mx * 2;
     const rows = []; // { kind, h, t0, t1, ... }
     let y = mx * 0.9;
@@ -177,18 +180,21 @@ export default {
     }
 
     // ---- layout ----
-    const head = portrait ? { x: safe.x, y: safe.y - 10, w: safe.w, h: 230 } : { x: safe.x, y: safe.y + 20, w: W * 0.4, h: 380 };
+    const head = portrait ? { x: safe.x, y: safe.y - 10, w: safe.w, h: 230 }
+      : square ? { x: safe.x, y: safe.y - 20, w: safe.w, h: 190 }
+      : { x: safe.x, y: safe.y + 20, w: W * 0.4, h: 380 };
     const headStr = String(p.title || '').toUpperCase();
-    const headFit = fitParagraph(mg, headStr, head.w, head.h, portrait ? 116 : 150, 30, 400, 'bebas', 0.98, 3);
+    const headFit = fitParagraph(mg, headStr, head.w, head.h, portrait ? 116 : square ? 96 : 150, 30, 400, 'bebas', 0.98, square ? 2 : 3);
     headFit.lines = balanceLines(mg, headStr, headFit, head.w, 400, 'bebas');
-    const rx = portrait ? W / 2 : W * 0.715;
-    const slotY = portrait ? H * 0.8 : H * 0.86;
-    const focusY = portrait ? H * 0.53 : H * 0.44;
-    const verdictBox = portrait ? null : { x: safe.x, y: head.y + headFit.lines.length * headFit.lineHeight + 70, w: W * 0.4, h: H * 0.38 };
-    const verdictFit = portrait
+    const headBottom = head.y + headFit.lines.length * headFit.lineHeight;
+    const rx = stack ? W / 2 : W * 0.715;
+    const slotY = stack ? H * 0.8 : H * 0.86;
+    const focusY = portrait ? H * 0.53 : square ? H * 0.55 : H * 0.44;
+    const verdictBox = stack ? null : { x: safe.x, y: head.y + headFit.lines.length * headFit.lineHeight + 70, w: W * 0.4, h: H * 0.38 };
+    const verdictFit = stack
       ? fitParagraph(mg, p.verdict, PW * 1.02, 200, 72, 22, 400, 'marker', 1.08, 2)
       : fitParagraph(mg, p.verdict, verdictBox.w, verdictBox.h, 96, 26, 400, 'marker', 1.1, 3);
-    verdictFit.lines = balanceLines(mg, p.verdict, verdictFit, portrait ? PW * 1.02 : verdictBox.w, 400, 'marker');
+    verdictFit.lines = balanceLines(mg, p.verdict, verdictFit, stack ? PW * 1.02 : verdictBox.w, 400, 'marker');
 
     // ---- cached countertop ----
     const bgc = lib.makeCanvas(W, H);
@@ -204,7 +210,7 @@ export default {
     }
 
     function printer(g, t, dy) {
-      const bw = PW * 1.22, bh = portrait ? 250 : 220, x = rx - bw / 2, y0 = slotY - 18 + dy;
+      const bw = PW * 1.22, bh = stack ? 250 : 220, x = rx - bw / 2, y0 = slotY - 18 + dy;
       g.save();
       g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 60; g.shadowOffsetY = 24;
       const body = g.createLinearGradient(0, y0, 0, y0 + bh); body.addColorStop(0, '#3a3f45'); body.addColorStop(0.12, '#2a2e33'); body.addColorStop(1, '#16191c');
@@ -237,7 +243,7 @@ export default {
         const yPrint = slotY - len;
         const yFinal = focusY - (totalRow.y + totalRow.h / 2);
         const yTop = lerp(yPrint, yFinal, tear) - Math.sin(seg(t, T.tear, T.tear + 0.3) * Math.PI) * 24;
-        const rot = lerp(0, -0.035, tear), zoom = lerp(1, portrait ? 1.1 : 1.12, seg(t, T.settle, duration || 12, ease.outSine));
+        const rot = lerp(0, -0.035, tear), zoom = lerp(1, portrait ? 1.1 : square ? 1.06 : 1.12, seg(t, T.settle, duration || 12, ease.outSine));
         const shownH = tear > 0 ? RL : len;
         if (shownH > 0) {
           g.save();
@@ -259,7 +265,7 @@ export default {
             if (uk > 0) lib.sketchLine(g, rx + PW * 0.0, cy + totalRow.h * 0.72, rx + PW * 0.44, cy + totalRow.h * 0.66, { p: uk, color: A, width: 7, seed: 8, rough: 4 });
           }
           // verdict tape strip (portrait)
-          if (portrait) {
+          if (stack) {
             const vk = seg(t, T.verdict, T.verdict + 0.28, ease.outBack);
             if (vk > 0 && verdictFit.lines.length) {
               const vh = verdictFit.lines.length * verdictFit.lineHeight + 46, vy = yTop + totalRow.y + totalRow.h + LH * 0.9;
@@ -277,11 +283,11 @@ export default {
         // printer (slides away after the tear)
         const away = seg(t, T.tear + 0.1, T.settle + 0.2, ease.inCubic);
         if (away < 1) printer(g, t, away * (H - slotY + 60));
-        // headline band
-        const hbH = head.y + headFit.lines.length * headFit.lineHeight + 150;
-        if (portrait) {
+        // headline band: the receipt scrolls up behind an opaque band that ends just below the headline
+        const hbSolid = headBottom + 28, hbH = hbSolid + 90;
+        if (stack) {
           const hb = g.createLinearGradient(0, 0, 0, hbH);
-          hb.addColorStop(0, '#0c2427'); hb.addColorStop((hbH - 150) / hbH, '#0e272a'); hb.addColorStop(1, 'rgba(14,39,42,0)');
+          hb.addColorStop(0, '#0c2427'); hb.addColorStop(hbSolid / hbH, '#0e272a'); hb.addColorStop(1, 'rgba(14,39,42,0)');
           g.fillStyle = hb; g.fillRect(0, 0, W, hbH);
         }
         headFit.lines.forEach((ln, i) => {
@@ -291,7 +297,7 @@ export default {
           g.restore();
         });
         // landscape: big running total in the left column while printing
-        if (!portrait) {
+        if (!stack) {
           const rk = seg(t, T.items - 0.2, T.items + 0.2, ease.outCubic) * (1 - seg(t, T.tear, T.tear + 0.4));
           if (rk > 0) {
             let lastT = -1; for (const r of rows) if ((r.kind === 'item' || r.kind === 'total') && t >= r.t1) lastT = r.t1;
@@ -304,7 +310,7 @@ export default {
           }
         }
         // landscape: handwritten verdict + arrow toward the circled total
-        if (!portrait) {
+        if (!stack) {
           const vk = seg(t, T.verdict, T.verdict + 0.6, ease.outCubic);
           if (vk > 0) {
             verdictFit.lines.forEach((ln, i) => {

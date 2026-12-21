@@ -61,6 +61,7 @@ export default {
     const mg = measurer();
 
     // ---- layout ----
+    const square = !portrait && W / H < 1.4;
     const cols = portrait ? 5 : 6, rowsN = DAYS / cols;
     let gridR, head, counter, bar;
     if (portrait) {
@@ -71,6 +72,16 @@ export default {
       const gw = cols * cell + (cols - 1) * 16;
       gridR = { x: W / 2 - gw / 2, y: gTop, cell, gap: 16 };
       bar = { x: gridR.x, y: gBot + 62, w: cols * cell + (cols - 1) * 16, h: 22 };
+    } else if (square) {
+      // square: title across the top, counter + caption + progress on the left, grid on the right
+      head = { x: safe.x, y: safe.y, w: safe.w };
+      const leftW = safe.w * 0.4, top = safe.y + 215;
+      counter = { x: safe.x, y: top, w: leftW, h: 180 };
+      bar = { x: safe.x, y: safe.y + safe.h - 30, w: leftW, h: 20 };
+      const gx = safe.x + leftW + 50, gw = safe.x + safe.w - gx, gh = safe.y + safe.h - top;
+      const cell = Math.min((gw - (cols - 1) * 14) / cols, (gh - (rowsN - 1) * 14) / rowsN);
+      const gwr = cols * cell + (cols - 1) * 14, ghr = rowsN * cell + (rowsN - 1) * 14;
+      gridR = { x: gx + (gw - gwr) / 2, y: top + (gh - ghr) / 2, cell, gap: 14 };
     } else {
       const leftW = W * 0.36;
       head = { x: safe.x, y: safe.y + 10, w: leftW };
@@ -83,9 +94,24 @@ export default {
     }
     const cellRect = (d) => { const i = d - 1, c = i % cols, r = Math.floor(i / cols); return { x: gridR.x + c * (gridR.cell + gridR.gap), y: gridR.y + r * (gridR.cell + gridR.gap), s: gridR.cell }; };
     const gridCx = gridR.x + (cols * gridR.cell + (cols - 1) * gridR.gap) / 2, gridCy = gridR.y + (rowsN * gridR.cell + (rowsN - 1) * gridR.gap) / 2;
-    const titleFit = fitParagraph(mg, p.title, head.w, portrait ? 150 : 250, portrait ? 70 : 96, 24, 700, 'grotesk', 1.05, 3);
+    const titleFit = fitParagraph(mg, p.title, head.w, portrait ? 150 : square ? 140 : 250, portrait ? 70 : square ? 68 : 96, 24, 700, 'grotesk', 1.05, square ? 2 : 3);
     titleFit.lines = balanceLines(mg, p.title, titleFit, head.w, 700, 'grotesk');
-    const capFit = fitParagraph(mg, p.caption, (portrait ? safe.w : head.w) - 40, portrait ? 130 : 160, portrait ? 56 : 58, 18, 700, 'grotesk', 1.15, 2);
+    // caption pill: landscape/square get their own band between the streak label and the progress bar
+    const capBox = portrait ? null : (() => {
+      const y0 = counter.y + counter.h * 0.8 + 40 + 48, y1 = bar.y - 70;
+      return { x: counter.x, y: y0, w: counter.w, h: Math.max(60, y1 - y0) };
+    })();
+    let capFit;
+    if (portrait) capFit = fitParagraph(mg, p.caption, safe.w - 40, 130, 56, 18, 700, 'grotesk', 1.15, 2);
+    else {
+      // prefer a single line at a readable size; fall back to two balanced lines for long captions
+      mg.font = font(700, 34, 'grotesk');
+      const oneLine = mg.measureText(String(p.caption ?? '')).width <= capBox.w - 40;
+      capFit = oneLine
+        ? fitParagraph(mg, p.caption, capBox.w - 40, capBox.h, 52, 34, 700, 'grotesk', 1.15, 1)
+        : fitParagraph(mg, p.caption, capBox.w - 40, capBox.h - 20, 52, 18, 700, 'grotesk', 1.15, 2);
+    }
+    capFit.lines = balanceLines(mg, p.caption, capFit, portrait ? safe.w - 40 : capBox.w - 40, 700, 'grotesk');
 
     // ---- stamp pre-render (distressed rubber ink) ----
     const stampStr = String(p.stamp || '').toUpperCase();
@@ -193,7 +219,8 @@ export default {
     function barDraw(g, t) {
       const k = seg(t, 0.5, 0.9, ease.outCubic);
       if (k <= 0) return;
-      const d = dayAt(t), prog = clamp((d + (d < DAYS ? seg(t, S.at[d] || 0, (S.at[d] || 0) + 0.15) * 0 : 0)) / DAYS);
+      // progress counts completed days only: a missed day is not done, so the bar agrees with the grid
+      const d = dayAt(t), done = d - (S.missed && d >= S.missed ? 1 : 0), prog = clamp(done / DAYS);
       const { x, y, w, h } = bar;
       g.save(); g.globalAlpha = k;
       fillRoundRect(g, x, y, w, h, h / 2, 'rgba(241,239,230,0.1)');
@@ -206,7 +233,7 @@ export default {
         if (S.missed && d >= S.missed) { const mx = x + w * ((S.missed - 0.5) / DAYS); g.fillStyle = RED; g.fillRect(mx - 3, y, 6, h); }
         g.restore();
       }
-      text(g, `${d}/${DAYS}`, x + w, y - 16, { size: portrait ? 34 : 30, family: 'grotesk', weight: 700, color: BONE, align: 'right' });
+      text(g, `${done}/${DAYS}`, x + w, y - 16, { size: portrait ? 34 : 30, family: 'grotesk', weight: 700, color: BONE, align: 'right' });
       text(g, `${Math.round(prog * 100)}%`, x, y - 16, { size: portrait ? 34 : 30, family: 'grotesk', weight: 700, color: A });
       g.restore();
     }
@@ -245,7 +272,7 @@ export default {
           confetti(g, t, S.stamp + 0.15, gridCx, scy, { seed: 30, colors: [A, A2, BONE], count: 70, speed: 1200, size: 14, life: 2.6, gravity: 1400 });
           const ck = seg(t, S.caption, S.caption + 0.45, ease.outCubic);
           if (ck > 0 && capFit.lines.length) {
-            const cy0 = portrait ? scy + stampH * 0.62 + 60 : counter.y + counter.h + 70;
+            const cy0 = portrait ? scy + stampH * 0.62 + 60 : capBox.y + 8 + capFit.size * 0.92;
             const cx0 = portrait ? W / 2 : head.x;
             capFit.lines.forEach((ln, i) => {
               g.save(); g.globalAlpha = ck; g.translate(0, (1 - ck) * 30);

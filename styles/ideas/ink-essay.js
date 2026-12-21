@@ -1,7 +1,7 @@
 // Ink Essay: a minimal book-essay page. An ink drop lands and becomes an enso circle, the quote writes itself
 // in wet ink, a dry-brush stroke underlines the key phrase, the small ink illustration morphs enso -> sprout -> tree,
 // and a vermilion seal is pressed beside the attribution. Warm paper, black ink, one red.
-import { resample, arcPts } from './_shared.js';
+import { resample, arcPts, fitBalanced } from './_shared.js';
 
 // ---------- ink illustration shapes (unit box, y down) ----------
 const N = 180;
@@ -63,7 +63,7 @@ export default {
   sfx: () => [{ t: 0.3, id: 'thud' }, { t: 0.4, id: 'swell' }, { t: 2.0, id: 'type' }, { t: 6.8, id: 'whoosh' }, { t: 7.7, id: 'whoosh' }, { t: 9.1, id: 'whoosh' }, { t: 11.15, id: 'thud' }],
 
   setup({ W, H, portrait, p, lib, safe }) {
-    const { ease, seg, clamp, lerp, text, font, fitParagraph, rgba, noise1, rng, makeCanvas, paper, mixColor } = lib;
+    const { ease, seg, clamp, lerp, text, font, rgba, noise1, rng, makeCanvas, paper, mixColor } = lib;
     const PAPER = '#efe6d2', INK = '#1b1712', SEPIA = '#6f6555', A = p.accent;
     const mc = makeCanvas(8, 8).getContext('2d');
 
@@ -73,7 +73,8 @@ export default {
       : { hdrY: safe.y + 10, plateC: [0, H * 0.53], plateS: Math.min(590, W * 0.36), colX: safe.x + 50, colW: 0, chapY: 0 };
     if (!portrait) { L.plateC[0] = Math.min(W * 0.765, safe.x + safe.w - L.plateS * 0.6); L.colW = Math.min(W * 0.47, L.plateC[0] - L.plateS * 0.56 - 50 - L.colX); }
     const headSize = portrait ? 78 : 76;
-    const qFit = fitParagraph(mc, p.quote, L.colW, portrait ? H * 0.8 - (L.chapY + 34 + headSize * 0.9 + 46) - 70 : H * 0.46, portrait ? 62 : 74, 22, 500, 'round', 1.32, 7);
+    // 1.4 line height leaves room for the emphasis brush stroke under the descenders.
+    const qFit = fitBalanced(mc, p.quote, L.colW, portrait ? H * 0.8 - (L.chapY + 34 + headSize * 0.9 + 46) - 70 : H * 0.46, portrait ? 62 : 74, 22, 500, 'round', 1.4, 7);
     if (!portrait) { // centre the whole text block vertically against the plate
       const blockH = 34 + headSize * 0.9 + 56 + qFit.lineHeight * qFit.lines.length + 90;
       L.chapY = Math.max(safe.y + 120, L.plateC[1] - blockH / 2 + 10);
@@ -116,7 +117,8 @@ export default {
       }
       return { top, bot };
     }
-    const strokes = spans.map((s, i) => ({ ...s, poly: brushPoly(s.x0 - qs * 0.12, s.x1 + qs * 0.18, s.y + qs * 0.12, qs * 0.62, 40 + i) }));
+    // Underline, not strike-through: a thin stroke whose top edge sits just below the descenders (~0.22em).
+    const strokes = spans.map((s, i) => ({ ...s, poly: brushPoly(s.x0 - qs * 0.08, s.x1 + qs * 0.14, s.y + qs * 0.37, qs * 0.24, 40 + i) }));
     const R = rng(23);
     const bristles = Array.from({ length: 7 }, () => ({ off: R.range(-0.4, 0.4), seed: R.int(1, 999) }));
     const splats = Array.from({ length: 9 }, () => ({ a: R.range(0, Math.PI * 2), r: R.range(0.15, 0.95), s: R.range(2, 9) }));

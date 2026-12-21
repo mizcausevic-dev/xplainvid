@@ -65,6 +65,12 @@ export default {
     const A = p.accent, INK = '#1d1b2f', MUTED = '#77738c', CARD = '#ffffff';
     const { n, hero, lands, HERO, BADGE } = timeline(p);
     const mg = measurer();
+    // Keep lone symbol tokens ("Docs > calls", "A / B", "x - y") on the same line as the word before them:
+    // the space is swapped for a zero-width word joiner while wrapping (so the wrapper sees one word), then
+    // restored for drawing. Fits run GLUE_PAD narrower to pay for the restored space's width.
+    const glue = (str) => String(str ?? '').replace(/ +([<>=+&/|~\u2192\u2013\u2014-]{1,3})(?= |$)/g, '\u2060$1');
+    const unglue = (lines) => lines.map((ln) => ln.replace(/\u2060/g, ' '));
+    const GLUE_PAD = 28;
 
     // ---- layout ----
     const cardW = portrait ? safe.w : 960;
@@ -75,8 +81,8 @@ export default {
       const body = String((p.takes || [])[i] ?? '');
       const name = String((p.names || [])[i] ?? '');
       const handle = String((p.handles || [])[i] ?? '').replace(/^@+/, '');
-      const fit = fitParagraph(mg, body, cardW - pad * 2, portrait ? 330 : 250, portrait ? 54 : 50, 20, 600, 'round', 1.28, 6);
-      fit.lines = balanceLines(mg, body, fit, cardW - pad * 2, 600, 'round');
+      const fit = fitParagraph(mg, glue(body), cardW - pad * 2 - GLUE_PAD, portrait ? 330 : 250, portrait ? 54 : 50, 20, 600, 'round', 1.28, 6);
+      fit.lines = unglue(balanceLines(mg, glue(body), fit, cardW - pad * 2 - GLUE_PAD, 600, 'round'));
       const bodyH = Math.max(1, fit.lines.length) * fit.lineHeight;
       const h = headH + bodyH + actH + pad * 0.6;
       const hs = hashString(body + handle + i);
@@ -93,8 +99,8 @@ export default {
     });
     // hero variant: same width, bigger quote type, its own height
     const hc = cards[hero];
-    const heroFit = fitParagraph(mg, hc.body, cardW - pad * 2, portrait ? 620 : 380, portrait ? 84 : 66, 22, 700, 'round', 1.22, 7);
-    heroFit.lines = balanceLines(mg, hc.body, heroFit, cardW - pad * 2, 700, 'round');
+    const heroFit = fitParagraph(mg, glue(hc.body), cardW - pad * 2 - GLUE_PAD, portrait ? 620 : 380, portrait ? 84 : 66, 22, 700, 'round', 1.22, 7);
+    heroFit.lines = unglue(balanceLines(mg, glue(hc.body), heroFit, cardW - pad * 2 - GLUE_PAD, 700, 'round'));
     const heroCard = { ...hc, fit: heroFit, weight: 700, h: headH + Math.max(1, heroFit.lines.length) * heroFit.lineHeight + actH + pad * 1.1 };
     // portrait: cards cascade down the frame like a feed; landscape: a loose pile
     const feedTop = safe.y + 215, feedBot = safe.y + safe.h + 30;
@@ -115,6 +121,8 @@ export default {
     const topicFit = fitParagraph(mg, String(p.topic || ''), portrait ? safe.w - 120 : W * 0.6, portrait ? 190 : 110, portrait ? 76 : 72, 24, 800, 'round', 1.05, portrait ? 3 : 1);
     topicFit.lines = balanceLines(mg, String(p.topic || ''), topicFit, portrait ? safe.w - 120 : W * 0.6, 800, 'round');
     const heroScale = Math.min((portrait ? safe.w * 1.04 : W * 0.6) / cardW, (portrait ? H * 0.6 : H * 0.66) / heroCard.h, portrait ? 1.1 : 1.25);
+    const quoteSize = portrait ? 300 : 260;
+    const quoteBase = (() => { mg.font = font(400, quoteSize, 'heavy'); mg.textBaseline = 'alphabetic'; const m = mg.measureText('\u201C'); const d = Number.isFinite(m.actualBoundingBoxDescent) ? m.actualBoundingBoxDescent : -quoteSize * 0.4; return 6 - d; })();
     const heroPos = portrait ? { x: W / 2, y: safe.y + 215 + (safe.h - 215) * 0.48 } : { x: W * 0.5, y: H * 0.575 };
 
     // ---- background ----
@@ -264,8 +272,9 @@ export default {
           // giant quote mark peeking above the hero's top-left corner
           const qk = seg(t, HERO + 0.45, HERO + 1.0, ease.outBack);
           if (qk > 0) {
+            // sits wholly above the card's top edge (glyph bottom just touching it), so it never covers the avatar
             g.save(); g.translate(heroPos.x - cardW * heroScale * 0.5 + 40, heroPos.y - hh / 2); g.rotate(-0.08); g.scale(qk, qk);
-            text(g, '\u201C', 0, portrait ? 150 : 135, { size: portrait ? 300 : 260, family: 'heavy', weight: 400, color: A, align: 'center' });
+            text(g, '\u201C', 0, quoteBase, { size: quoteSize, family: 'heavy', weight: 400, color: A, align: 'center' });
             g.restore();
           }
           reactions(g, t, HERO + 0.5, heroPos.x, heroPos.y - hh * 0.3, 16, 77, 1.3);

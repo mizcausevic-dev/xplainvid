@@ -82,17 +82,35 @@ export default {
 
     // text fits
     const mc = lib.makeCanvas(8, 8).getContext('2d');
-    const titleFit = fitParagraph(mc, str(p.title), portrait ? safe.w : safe.w - 700, portrait ? 180 : 150, portrait ? 80 : 74, 28, 800, 'round', 1.05, 2);
-    const subFit = fitParagraph(mc, str(p.subtitle), portrait ? safe.w : safe.w - 700, portrait ? 84 : 50, portrait ? 34 : 30, 16, 600, 'round', 1.2, portrait ? 2 : 1);
-    const headH = titleFit.lines.length * titleFit.lineHeight + 12 + subFit.lines.length * subFit.lineHeight + (portrait ? 80 : 46);
+    // 1:1 stacks like portrait: full-width title row, then the latency card, then the diagram
+    const square = !portrait && W / H < 1.2, stacked = portrait || square;
+    const titleFit = fitParagraph(mc, str(p.title), stacked ? safe.w : safe.w - 700, portrait ? 180 : 150, portrait ? 80 : square ? 72 : 74, 28, 800, 'round', 1.05, square ? 1 : 2);
+    const subFit = fitParagraph(mc, str(p.subtitle), stacked ? safe.w : safe.w - 700, stacked ? 84 : 50, portrait ? 34 : 30, 16, 600, 'round', 1.2, stacked ? 2 : 1);
+    const headH = titleFit.lines.length * titleFit.lineHeight + 12 + subFit.lines.length * subFit.lineHeight + (portrait ? 80 : square ? 30 : 46);
+    const MC = portrait ? { x: safe.x, y: safe.y + safe.h - 210, w: safe.w, h: 210 }
+      : square ? { x: safe.x, y: safe.y + headH, w: safe.w, h: 150 }
+        : { x: safe.x + safe.w - 640, y: safe.y - 6, w: 640, h: 168 };
     // ---------- fit the diagram into its area ----------
     const area = portrait
       ? { x: safe.x, y: safe.y + headH, w: safe.w, h: safe.h - headH - 240 }
-      : { x: safe.x, y: safe.y + Math.max(190, headH), w: safe.w, h: safe.h - Math.max(190, headH) - 10 };
+      : square ? { x: safe.x, y: MC.y + MC.h + 24, w: safe.w, h: safe.y + safe.h - (MC.y + MC.h + 24) }
+        : { x: safe.x, y: safe.y + Math.max(190, headH), w: safe.w, h: safe.h - Math.max(190, headH) - 10 };
     const all = [...order.map((k) => nodes[k]), ...replicas];
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     all.forEach((n) => { x0 = Math.min(x0, n.sx - 1.05); x1 = Math.max(x1, n.sx + 1.05); y0 = Math.min(y0, n.sy - 1.62); y1 = Math.max(y1, n.sy + (n.k === 'cache' ? 1.2 : 0.6)); });
-    const u = Math.min(area.w / (x1 - x0), area.h / (y1 - y0), portrait ? 190 : 190);
+    // the CPU gauge sits right of the bottleneck node: make room for it when it would leave the area
+    const gaugeR = portrait ? 46 : 40, gaugeOff = portrait ? 70 : 64;
+    const bnNode = nodes[mode === 'cache' ? 'db' : 'workers'];
+    const fitU = () => Math.min(area.w / (x1 - x0), area.h / (y1 - y0), 190);
+    let u = fitU();
+    for (let it = 0; it < 4; it++) {
+      const need = bnNode.sx + 0.78 + (gaugeOff + gaugeR + 14) / u;
+      if (need <= x1 + 1e-6) break;
+      x1 = need; u = fitU();
+    }
+    // falling blocks are clipped at the bottom of the title block so they never drop through the copy
+    const headBottom = safe.y + titleFit.lines.length * titleFit.lineHeight + 12 + subFit.lines.length * subFit.lineHeight + 10;
+    let camZ = 1, camC = [W / 2, H / 2];
     const ox = area.x + area.w / 2 - ((x0 + x1) / 2) * u, oy = area.y + area.h / 2 - ((y0 + y1) / 2) * u;
     const S = (sx, sy) => [ox + sx * u, oy + sy * u];
     const hw = 0.78 * u, hh = 0.39 * u; // iso footprint half extents
@@ -198,7 +216,9 @@ export default {
       // landing dust
       const dust = seg(t, n.drop + 0.3, n.drop + 0.9);
       if (dust > 0 && dust < 1) { g.save(); g.globalAlpha = 0.45 * (1 - dust); g.strokeStyle = rgba(n.col, 1); g.lineWidth = 3; g.beginPath(); g.ellipse(x, y, hw * (1 + dust * 0.8), hh * (1 + dust * 0.8), 0, 0, TAU); g.stroke(); g.restore(); }
-      g.save(); g.translate(x + jit[0], y - lift + jit[1]); g.scale(1 / sq, sq); g.translate(-x, -y);
+      g.save();
+      if (lift > 0) { const clipY = camC[1] + (headBottom - H / 2) / camZ; g.beginPath(); g.rect(-W, clipY, W * 3, H * 3); g.clip(); }
+      g.translate(x + jit[0], y - lift + jit[1]); g.scale(1 / sq, sq); g.translate(-x, -y);
       const col = nodeColor(n, t), h = n.h * u;
       // heat glow
       if (hot > 0) lib.radialGlow(g, x, y - h / 2, u * 1.6, RED, 0.35 * hot * (0.75 + 0.25 * Math.sin(t * 10)));
@@ -282,7 +302,8 @@ export default {
       const maxW = portrait ? safe.w * 0.8 : 560;
       const tw = Math.min(maxW - 70, g.measureText(msg).width), pw = tw + 74, ph = s * 1.9;
       const cx = clamp(x, safe.x + pw / 2, safe.x + safe.w - pw / 2);
-      const cy = fixedY != null ? fixedY : below ? y + hh + ph / 2 + 30 : y - n.h * u - hh - labelS * 1.55 - 30 - ph / 2;
+      // above: clear the node's label pill (top edge at y - h - hh - 34 - 1.555 * labelS) plus the pointer
+      const cy = fixedY != null ? fixedY : below ? y + hh + ph / 2 + 30 : y - n.h * u - hh - 34 - labelS * 1.56 - 22 - ph / 2;
       g.save(); g.globalAlpha = ka; g.translate(cx, cy); g.scale(lerp(0.7, 1, k), lerp(0.7, 1, k)); g.rotate((below ? 1 : -1) * 0.02); g.translate(-cx, -cy);
       g.save(); g.shadowColor = rgba(col, 0.45); g.shadowBlur = 26; g.shadowOffsetY = 8; fillRoundRect(g, cx - pw / 2, cy - ph / 2, pw, ph, 14, col); g.restore();
       // pointer
@@ -301,7 +322,7 @@ export default {
     const gauge = (g, t, n) => {
       const a = seg(t, T.heat[0], T.heat[0] + 0.4) * (1 - seg(t, T.cool[1] + 0.8, T.cool[1] + 1.4)); if (a <= 0) return;
       const [x, y] = S(n.sx, n.sy);
-      const gx = x + hw + (portrait ? 70 : 64), gy = y - n.h * u * 0.6, r = portrait ? 46 : 40;
+      const gx = x + hw + gaugeOff, gy = y - n.h * u * 0.6, r = gaugeR;
       const v = clamp(0.35 + 0.62 * heatK(t) + 0.02 * Math.sin(t * 13) * heatK(t)) * (1 - 0.6 * seg(t, T.cool[0], T.cool[1]));
       g.save(); g.globalAlpha = a;
       lib.circle(g, gx, gy, r + 10, '#ffffff');
@@ -325,10 +346,9 @@ export default {
     const fmt = (t) => {
       if (!numeric) return t >= T.cool[0] + 0.4 ? str(p.after) : t >= T.heat[0] ? str(p.before) : '';
       if (t >= T.cool[1] + 0.3) return str(p.after);
-      const v = level(t) * mB.n;
+      const v = Math.min(1, level(t)) * mB.n; // never show a peak above the 'before' value the end card strikes through
       return mB.pre + v.toLocaleString('en-US', { minimumFractionDigits: decs, maximumFractionDigits: decs }) + mB.post;
     };
-    const MC = portrait ? { x: safe.x, y: safe.y + safe.h - 210, w: safe.w, h: 210 } : { x: safe.x + safe.w - 640, y: safe.y - 6, w: 640, h: 168 };
     const drawMetric = (g, t) => {
       const k = seg(t, T.flow - 0.4, T.flow + 0.3, ease.outCubic); if (k <= 0) return;
       const { x, y, w, h } = MC;
@@ -382,8 +402,9 @@ export default {
         drawBackground(g, t);
         // camera: gentle push toward the bottleneck while it burns, then back out
         const bn = nodes[bottleneck], [bx, by] = S(bn.sx, bn.sy);
-        const z = 1 + (portrait ? 0 : 0.04) * heatK(t) + 0.015 * seg(t, 0, 14);
-        const cx = lerp(W / 2, bx, (portrait ? 0 : 0.15) * heatK(t)), cy = lerp(H / 2, by, (portrait ? 0 : 0.1) * heatK(t));
+        const z = 1 + (stacked ? 0 : 0.04) * heatK(t) + 0.015 * seg(t, 0, 14);
+        const cx = lerp(W / 2, bx, (stacked ? 0 : 0.15) * heatK(t)), cy = lerp(H / 2, by, (stacked ? 0 : 0.1) * heatK(t));
+        camZ = z; camC = [cx, cy];
         const sh = lib.shake(t, T.fix + 0.2, 10, 0.4, 7);
         g.save();
         g.translate(W / 2 + sh[0], H / 2 + sh[1]); g.scale(z, z); g.translate(-cx, -cy);
@@ -395,7 +416,7 @@ export default {
         drawList.forEach((n) => drawNode(g, n, t));
         gauge(g, t, bn);
         drawList.forEach((n) => drawLabel(g, n, t));
-        const probBelow = portrait && bn.sy > 1;
+        const probBelow = (portrait && bn.sy > 1) || square; // square: below the DB, clear of the Workers label
         callout(g, t, T.problem, bn, str(p.problem), RED, 'warn', probBelow, probBelow ? T.fix + 0.3 : T.cool[1]);
         const fixAnchor = mode === 'cache' ? nodes.cache : nodes.workers;
         // portrait: the fix note docks just above the metric card so it never covers the stack
@@ -409,10 +430,10 @@ export default {
         const tk = seg(t, 0.05, 0.7, ease.outExpo);
         titleFit.lines.forEach((ln, i) => {
           const k = seg(t, 0.05 + i * 0.1, 0.7 + i * 0.1, ease.outExpo);
-          text(g, ln, portrait ? W / 2 : safe.x, safe.y + titleFit.lineHeight * (i + 0.8) + (1 - k) * 40, { size: titleFit.size, weight: 800, family: 'round', color: INK, align: portrait ? 'center' : 'left', alpha: k, tracking: -titleFit.size * 0.02 });
+          text(g, ln, stacked ? W / 2 : safe.x, safe.y + titleFit.lineHeight * (i + 0.8) + (1 - k) * 40, { size: titleFit.size, weight: 800, family: 'round', color: INK, align: stacked ? 'center' : 'left', alpha: k, tracking: -titleFit.size * 0.02 });
         });
         const sy0 = safe.y + titleFit.lineHeight * (titleFit.lines.length + 0.2) + 12;
-        subFit.lines.forEach((ln, i) => text(g, ln, portrait ? W / 2 : safe.x, sy0 + subFit.lineHeight * (i + 0.8), { size: subFit.size, weight: 600, family: 'round', color: '#5a6480', align: portrait ? 'center' : 'left', alpha: seg(t, 0.4, 1.1) * tk }));
+        subFit.lines.forEach((ln, i) => text(g, ln, stacked ? W / 2 : safe.x, sy0 + subFit.lineHeight * (i + 0.8), { size: subFit.size, weight: 600, family: 'round', color: '#5a6480', align: stacked ? 'center' : 'left', alpha: seg(t, 0.4, 1.1) * tk }));
 
         drawMetric(g, t);
         lib.vignette(g, W, H, 0.18, '#5a6480');

@@ -48,6 +48,10 @@ export default {
     if (!feats.length) feats.push(p.title || ' ');
     const N = feats.length;
     const UI = { bg: '#f4f2f9', ink: '#17142a', sub: '#7d7896', line: '#e4e0ef' };
+    // square-ish frames reuse the landscape choreography with a longer camera throw (on-screen width scales with
+    // H / (W * distance)) plus a tighter card orbit and a narrower ghost title, so nothing leaves the frame
+    const square = !portrait && H / W > 0.8;
+    const reach = portrait ? 1 : Math.max(1, 1.42 * H / W);
 
     // ---------- scene + light ----------
     const scene = new THREE.Scene();
@@ -82,7 +86,7 @@ export default {
     pool.rotation.x = -Math.PI / 2; pool.position.y = floorY + 0.003; scene.add(pool);
 
     // giant background title: a parallax layer far behind the phone
-    const BTW = portrait ? 2.95 : 6.9;
+    const BTW = portrait ? 2.95 : square ? 4.6 : 6.9;
     const bigTitle = kit.labelPlane(BTW, BTW / 4, 2048, (g, w, h) => {
       const s = fitText(g, p.title, w * 0.96, h * 0.86, 20, 800, 'round');
       const gr = g.createLinearGradient(0, h * 0.2, 0, h * 0.85);
@@ -266,7 +270,7 @@ export default {
       const b = seg(t, T.dock0 + j * T.dockGap, T.dock0 + j * T.dockGap + T.dockDur, ease.inOutCubic);
       return clamp(a - b);
     };
-    const orbitRx = portrait ? 0.74 : 1.5, orbitRz = portrait ? 1.15 : 1.4, orbitTilt = portrait ? 0.5 : 0.2, orbitScale = portrait ? 1.5 : 1.85;
+    const orbitRx = portrait ? 0.74 : square ? 1.15 : 1.5, orbitRz = portrait ? 1.15 : square ? 1.2 : 1.4, orbitTilt = portrait ? 0.5 : 0.2, orbitScale = portrait ? 1.5 : square ? 1.6 : 1.85;
     const omega = 0.55;
 
     // ---------- camera ----------
@@ -288,7 +292,7 @@ export default {
         { t: 9.2, pos: [-1.2, 2.05, 6.5], look: [0, 1.55, 0] },
         { t: 11.4, pos: [-0.3, 1.74, 4.95], look: [0.15, 1.55, 0] },
         { t: 14, pos: [-0.4, 1.7, 4.7], look: [0.15, 1.55, 0] },
-      ];
+      ].map((k) => ({ t: k.t, look: k.look, pos: k.pos.map((v, i) => k.look[i] + (v - k.look[i]) * reach) }));
 
     const tmpV = new THREE.Vector3(), tmpO = new THREE.Vector3(), up = new THREE.Vector3(), fwd = new THREE.Vector3();
     const dockQ = new THREE.Quaternion(), bbQ = new THREE.Quaternion(), tiltQ = new THREE.Quaternion();

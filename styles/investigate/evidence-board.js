@@ -1,7 +1,7 @@
 // Evidence Board: a lamp-lit cork board crowded with pinned photos, memos, clippings and sticky notes.
 // The camera hunts from exhibit to exhibit while a red string is stretched pin to pin, each clue gets
 // circled in marker, then the camera pulls back on the whole web and a case card is slapped on top.
-import { pushPin, tape, paperSpeckle, makeStamp, drawStamp, markerEllipse, paragraph } from './_shared.js';
+import { pushPin, tape, paperSpeckle, makeStamp, drawStamp, markerEllipse, paragraph, mipChain, pickMip } from './_shared.js';
 
 export default {
   id: 'evidence-board',
@@ -48,8 +48,11 @@ export default {
     const R = 2; // offscreen resolution multiplier (world px -> canvas px)
 
     // ---------- world layout (authored in landscape, transposed for portrait) ----------
-    const BW = portrait ? 1800 : 3000, BH = portrait ? 3000 : 1800;
-    const T = (x, y) => (portrait ? [y, x] : [x, y]);
+    // square: the landscape layout sits in the middle of a taller board (extra cork above and below with a few
+    // decor papers) so the zoomed-out end shot is cork edge to edge instead of showing dark bands
+    const sq = !portrait && W / H < 1.3, OY = sq ? 600 : 0;
+    const BW = portrait ? 1800 : 3000, BH = portrait ? 3000 : sq ? 3000 : 1800;
+    const T = (x, y) => (portrait ? [y, x] : [x, y + OY]);
     const SLOTS = [[1330, 560], [2260, 470], [2430, 1250], [1530, 1320], [660, 1270]];
     const KINDS = ['photo', 'doc', 'sticky', 'clip', 'photo'];
     const ROTS = [-0.045, 0.035, -0.06, 0.03, 0.05];
@@ -65,6 +68,15 @@ export default {
       { k: 'docs', x: 1080, y: 1560, w: 330, h: 300, r: 0.07 },
       { k: 'receipt', x: 2860, y: 1460, w: 160, h: 360, r: 0.1 },
     ];
+    // extra papers for the square board's top and bottom bands (authored in landscape coords, before OY)
+    if (sq) DECOR.push(
+      { k: 'docs', x: 480, y: -300, w: 320, h: 300, r: -0.06 },
+      { k: 'polaroid', x: 1520, y: -330, w: 280, h: 330, r: 0.07, scene: 1 },
+      { k: 'note', x: 2380, y: -280, w: 210, h: 210, r: 0.1, color: '#f2c230' },
+      { k: 'receipt', x: 640, y: 2100, w: 170, h: 380, r: 0.08 },
+      { k: 'fingerprint', x: 1640, y: 2150, w: 300, h: 220, r: -0.05 },
+      { k: 'docs', x: 2480, y: 2110, w: 300, h: 340, r: 0.06 },
+    );
 
     // ---------- cork tile (seamless, 2x) ----------
     const corkTile = (() => {
@@ -318,7 +330,7 @@ export default {
         };
       }
       const c = bake(w, h, { paint, shape });
-      return { c, w, h, hot };
+      return { c, mips: mipChain(c, R), w, h, hot };
     }
 
     // ---------- assemble board ----------
@@ -403,7 +415,7 @@ export default {
     const circles = clueItems.map((it, i) => it.hot ? markerEllipse(it.hot.x - it.w / 2, it.hot.y - it.h / 2, it.hot.rx, it.hot.ry, 20 + i) : null);
 
     // reveal card + stamp
-    const card = portrait ? { w: W * 0.86, h: H * 0.34, cx: W / 2, cy: H * 0.47 } : { w: W * 0.54, h: H * 0.56, cx: W / 2, cy: H * 0.52 };
+    const card = portrait ? { w: W * 0.86, h: H * 0.34, cx: W / 2, cy: H * 0.47 } : sq ? { w: W * 0.8, h: H * 0.52, cx: W / 2, cy: H * 0.5 } : { w: W * 0.54, h: H * 0.56, cx: W / 2, cy: H * 0.52 };
     const hasStamp = String(p.stamp || '').trim().length > 0;
     const stamp = makeStamp(p.stamp, A, portrait ? 88 : 92, { maxW: card.w * 0.5, seed: 21 });
     const stampPos = { x: card.w / 2 - stamp.w / 2 - 24, y: card.h / 2 - stamp.h * 0.2 };
@@ -430,6 +442,7 @@ export default {
       return c;
     })();
     function L_round(g, x, y, w, h, r) { lib.roundRect(g, x, y, w, h, r); }
+    const cardMips = mipChain(cardCanvas, R);
 
     return {
       draw(g, t) {
@@ -453,7 +466,8 @@ export default {
         // items
         for (const it of items) {
           g.save(); g.translate(it.x, it.y); g.rotate(it.rot);
-          g.drawImage(it.c, -it.w / 2 - PAD, -it.h / 2 - PAD, it.w + PAD * 2, it.h + PAD * 2);
+          // pre-halved levels: shrinking a 2x bake far below half size gave render-order-dependent pixels
+          g.drawImage(pickMip(g, it.mips), -it.w / 2 - PAD, -it.h / 2 - PAD, it.w + PAD * 2, it.h + PAD * 2);
           const r = rng(it.seed);
           if (it.tapes >= 1) tape(g, -it.w / 2 + 16, -it.h / 2 + 6, 110, 34, -0.7 + r.range(-0.1, 0.1), '#e9dfc4', 0.75, it.seed);
           if (it.tapes >= 2) tape(g, it.w / 2 - 16, -it.h / 2 + 6, 110, 34, 0.7 + r.range(-0.1, 0.1), '#e9dfc4', 0.75, it.seed + 1);
@@ -498,7 +512,8 @@ export default {
 
         // HUD: case chip + exhibit counter
         const S = lib.safeArea(W, H), hs = portrait ? 30 : 28;
-        const hudA = seg(t, 1.4, 1.9) * (1 - seg(t, tR - 0.3, tR + 0.1));
+        const hudOut = Math.min(tR, tPull + 0.3);
+        const hudA = seg(t, 1.6 + panDur, 1.6 + panDur + 0.45) * (1 - seg(t, hudOut - 0.3, hudOut + 0.1));
         if (hudA > 0) {
           g.save(); g.globalAlpha = hudA;
           g.font = lib.font(700, hs, 'mono');
@@ -513,9 +528,14 @@ export default {
           const s = 1.6 + i * D, k = lib.window01(t, s + panDur * 0.6, i === n - 1 ? tPull + 0.4 : s + D + panDur * 0.6, 0.3, 0.25);
           if (k <= 0) return;
           const y = S.y + S.h - hs * 0.2;
+          const big = String(i + 1).padStart(2, '0'), small = `/ ${String(n).padStart(2, '0')}`;
+          g.save(); g.font = lib.font(400, hs * 2.6, 'condensed'); const bw = g.measureText(big).width;
+          g.font = lib.font(700, hs * 1.1, 'mono'); const sw = g.measureText(small).width; g.restore();
           g.save(); g.globalAlpha = k; g.translate((1 - k) * -30, 0);
-          const nw = text(g, String(i + 1).padStart(2, '0'), S.x, y, { size: hs * 2.6, weight: 400, family: 'condensed', color: A, shadow: { color: 'rgba(0,0,0,0.6)', blur: 12, y: 2 } });
-          text(g, `/ ${String(n).padStart(2, '0')}`, S.x + nw + hs * 0.5, y, { size: hs * 1.1, weight: 700, family: 'mono', color: '#f1e7d2', shadow: { color: 'rgba(0,0,0,0.6)', blur: 10, y: 2 } });
+          lib.fillRoundRect(g, S.x - hs * 0.6, y - hs * 2.35, bw + sw + hs * 1.7, hs * 2.85, 8, 'rgba(18,12,8,0.8)');
+          g.fillStyle = A; g.fillRect(S.x - hs * 0.6, y - hs * 2.35, 6, hs * 2.85);
+          const nw = text(g, big, S.x, y, { size: hs * 2.6, weight: 400, family: 'condensed', color: A });
+          text(g, small, S.x + nw + hs * 0.5, y, { size: hs * 1.1, weight: 700, family: 'mono', color: '#f1e7d2' });
           g.restore();
         });
 
@@ -532,7 +552,7 @@ export default {
           pushPin(g, ls[0], ls[1], 15 * c.z, A, seg(t, tR + 0.05, tR + 0.3, ease.outBack));
           g.save(); g.translate(cx, cy); g.rotate(-0.025 + (1 - clamp(sp)) * 0.1);
           g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 50; g.shadowOffsetY = 24;
-          g.drawImage(cardCanvas, -card.w / 2, -card.h / 2, card.w, card.h);
+          g.drawImage(pickMip(g, cardMips), -card.w / 2, -card.h / 2, card.w, card.h);
           g.restore();
           pushPin(g, cardPin[0], cardPin[1], 17, A, seg(t, tR + 0.45, tR + 0.7, ease.outBack));
           if (hasStamp) drawStamp(g, stamp, cx + stampPos.x, cy + stampPos.y, -0.12, seg(t, tR + 0.42, tR + 0.62), 0.92);

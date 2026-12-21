@@ -52,7 +52,9 @@ export default {
     // ---------- surface geometry (world px at zoom 1) ----------
     const LEN = court ? 28.65 : 105, WID = court ? 15.24 : 68; // metres
     // tactical cam: the attacked goal is always at the top. Landscape frames the attacking half, portrait the whole length.
-    const fit = portrait ? Math.min((W * 0.92) / WID, (H * 0.86) / LEN) : Math.min((H * 0.88) / (LEN * 0.5), (W * 0.66) / WID);
+    const square = !portrait && W / H < 1.3;
+    const fit = portrait ? Math.min((W * 0.92) / WID, (H * 0.86) / LEN) : Math.min((H * 0.88) / (LEN * 0.5), (W * (square ? 0.9 : 0.66)) / WID);
+    const discK = square && !court ? 1.15 : 1; // slightly larger pitch discs on the square canvas (court discs are already big)
     const PL = LEN * fit, PW = WID * fit; // pitch length / width in px
     const worldW = PW, worldH = PL;
     // normalized (X along length toward the attacked goal, Y across) -> world px
@@ -241,28 +243,44 @@ export default {
       g.beginPath(); g.moveTo(tip[0] - Math.cos(a - 0.5) * s, tip[1] - Math.sin(a - 0.5) * s); g.lineTo(tip[0], tip[1]); g.lineTo(tip[0] - Math.cos(a + 0.5) * s, tip[1] - Math.sin(a + 0.5) * s); g.stroke();
       g.restore();
     };
-    let placed = [];
-    const marker = (g, str, x, y, k, align = 'left', size = portrait ? 44 : 42) => {
-      if (!str || k <= 0) return;
-      const s = Math.min(size, fitText(g, str, portrait ? W * 0.42 : W * 0.24, size, 16, 400, 'marker'));
-      g.save(); g.font = font(400, s, 'marker'); const w = g.measureText(str).width + 16; g.restore();
-      // resolve the box: clamp to the safe area, then nudge down past any label already placed this frame
-      let x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
-      x0 = clamp(x0, safe.x, safe.x + safe.w - w);
-      let y0 = clamp(y - s * 0.6, safe.y + 60, safe.y + safe.h - s * 1.2);
-      for (let it = 0; it < 6; it++) {
-        const hit = placed.find((b) => x0 < b.x1 && x0 + w > b.x0 && y0 < b.y1 && y0 + s * 1.2 > b.y0);
-        if (!hit) break; y0 = hit.y1 + 6;
-      }
-      placed.push({ x0, y0, x1: x0 + w, y1: y0 + s * 1.2 });
-      const kk = ease.outBack(clamp(k));
-      g.save(); g.globalAlpha = clamp(k); g.translate(x0 + w / 2, y0 + s * 0.6); g.rotate(-0.05); g.scale(lerp(0.7, 1, kk), lerp(0.7, 1, kk));
-      text(g, str, 0, 0, { size: s, weight: 400, family: 'marker', color: A, align: 'center', baseline: 'middle', stroke: { color: 'rgba(0,0,0,.65)', width: 8 } });
+    // pen notes: each sits on a dark plate and is placed at the first candidate spot (in preference order) that
+    // keeps clear of the player discs, the shaded zone, the other notes and the pen strokes.
+    const mctx = makeCanvas(8, 8).getContext('2d');
+    const noteBox = (str) => {
+      const base = portrait ? 44 : square ? 36 : 42;
+      const s = Math.min(base, fitText(mctx, str, portrait ? W * 0.42 : W * 0.24, base, 16, 400, 'marker'));
+      mctx.font = font(400, s, 'marker');
+      return { s, w: mctx.measureText(str).width + s * 0.9, h: s * 1.5 };
+    };
+    const overlapArea = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+    const placeNote = (box, cands, obstacles, strokes) => {
+      let best = null;
+      cands.forEach(([cx, cy], i) => {
+        const x0 = clamp(cx - box.w / 2, safe.x, safe.x + safe.w - box.w), y0 = clamp(cy - box.h / 2, safe.y + 60, safe.y + safe.h - box.h);
+        const r = { x0, y0, x1: x0 + box.w, y1: y0 + box.h };
+        // stay near the mark it labels: distance from the first (preferred) spot costs too
+        let cost = i * 30 + Math.hypot(x0 + box.w / 2 - cands[0][0], y0 + box.h / 2 - cands[0][1]) * 6;
+        for (const o of obstacles) cost += overlapArea(r, o) * (o.w || 1);
+        for (const q of strokes) if (q[0] > r.x0 - 4 && q[0] < r.x1 + 4 && q[1] > r.y0 - 4 && q[1] < r.y1 + 4) cost += 500;
+        if (!best || cost < best.cost) best = { ...r, cost };
+      });
+      return best;
+    };
+    const drawNote = (g, str, box, r, k) => {
+      if (!str || k <= 0 || !r) return;
+      const kk = ease.outBack(clamp(k)), cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
+      g.save(); g.globalAlpha = clamp(k * 1.6); g.translate(cx, cy); g.rotate(-0.05); g.scale(lerp(0.7, 1, kk), lerp(0.7, 1, kk));
+      g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 12; g.shadowOffsetY = 4;
+      lib.fillRoundRect(g, -box.w / 2, -box.h / 2, box.w, box.h, 8, 'rgba(8,12,10,.86)');
+      g.shadowColor = 'transparent';
+      g.fillStyle = A; g.fillRect(-box.w / 2, -box.h / 2, 6, box.h);
+      text(g, str, 3, 2, { size: box.s, weight: 400, family: 'marker', color: A, align: 'center', baseline: 'middle' });
       g.restore();
     };
+    const NB = notes.map((n) => (n ? noteBox(n) : null));
 
     const drawPlayer = (g, pl, pc, k, highlight) => {
-      const q = posAt(pl, pc), [x, y] = toS(q), r = (court ? 0.62 : 1.5) * fit * cam.z;
+      const q = posAt(pl, pc), [x, y] = toS(q), r = (court ? 0.62 : 1.5) * fit * cam.z * discK;
       const col = pl.team === 'h' ? HC : AC;
       // motion trail
       if (!frozen(lastT)) {
@@ -283,7 +301,7 @@ export default {
     const mono = 'mono';
     return {
       draw(g, t) {
-        lastT = t; placed = [];
+        lastT = t;
         cam = camAt(t);
         const pc = playClock(t);
         g.fillStyle = APRON; g.fillRect(0, 0, W, H);
@@ -334,7 +352,6 @@ export default {
           const ecx = (L0 + R0) / 2, ecy = (T0 + B0) / 2, erx = (R0 - L0) / 2, ery = (B0 - T0) / 2;
           const k1 = seg(t, 4.3, 5.0, ease.inOutQuad);
           pen(g, ellipsePts(ecx, ecy, erx, ery, -0.12, 3), k1);
-          marker(g, notes[0], ecx - erx * 0.2, ecy - ery - 34, seg(t, 4.8, 5.2), 'center');
           // 2) the switch arrow
           const s0 = toS(posAt(byId.h3, TF)), s1 = toS(posAt(byId.h5, 4.9));
           const mid = [(s0[0] + s1[0]) / 2, (s0[1] + s1[1]) / 2], dx = s1[0] - s0[0], dy = s1[1] - s0[1], len = Math.hypot(dx, dy) || 1;
@@ -346,14 +363,40 @@ export default {
           arrowHead(g, s1, curve[36], seg(t, 5.95, 6.2));
           const ap = curve[20];
           const nx = ctrl[0] - mid[0], ny = ctrl[1] - mid[1], nl = Math.hypot(nx, ny) || 1;
-          marker(g, notes[1], ap[0] + (nx / nl) * 46, ap[1] + (ny / nl) * 46 - 10, seg(t, 5.7, 6.1), 'center');
           // 3) the late run (freehand squiggle)
           const r0 = toS(posAt(byId.h6, TF)), r1 = toS(posAt(byId.h6, 5.5));
           const run = []; for (let i = 0; i <= 30; i++) { const u = i / 30, nx = -(r1[1] - r0[1]), ny = r1[0] - r0[0], nl = Math.hypot(nx, ny) || 1, w = Math.sin(u * Math.PI * 3) * 14 * (1 - u * 0.5); run.push([lerp(r0[0], r1[0], u) + (nx / nl) * w, lerp(r0[1], r1[1], u) + (ny / nl) * w]); }
           const k3 = seg(t, 6.2, 6.8, ease.inOutQuad);
           g.save(); g.setLineDash([16, 12]); pen(g, run, k3, 6); g.restore();
           arrowHead(g, r1, run[27], seg(t, 6.75, 7.0), 24);
-          marker(g, notes[2], r1[0] + 30, r1[1] - 10, seg(t, 6.7, 7.1), 'left');
+          // notes: obstacles are every player disc, the ball, the shaded zone and the chrome bars; strokes are the pen marks
+          const pr = (court ? 0.62 : 1.5) * fit * cam.z * discK * 1.35;
+          const obstacles = roster.map((pl) => { const [x, y] = toS(posAt(pl, TF)); return { x0: x - pr, y0: y - pr, x1: x + pr, y1: y + pr, w: 12 }; });
+          { const zp = (court ? [P(0.8, 0.66), P(0.97, 0.62), P(0.97, 0.94), P(0.8, 0.98)] : [P(0.84, 0.66), P(0.99, 0.62), P(0.99, 0.95), P(0.84, 0.99)]).map(toS);
+            obstacles.push({ x0: Math.min(...zp.map((q) => q[0])), y0: Math.min(...zp.map((q) => q[1])), x1: Math.max(...zp.map((q) => q[0])), y1: Math.max(...zp.map((q) => q[1])), w: 2 }); }
+          const ring = ellipsePts(ecx, ecy, erx, ery, -0.12, 3);
+          const strokes = [...ring, ...curve, ...run];
+          const notePlan = [
+            { i: 0, k: seg(t, 4.8, 5.2), at: (b) => [[ecx - erx * 0.2, ecy - ery - b.h * 0.7], [ecx + erx * 0.5, ecy - ery - b.h * 0.7], [ecx - erx * 0.9, ecy - ery - b.h * 0.7], [ecx, ecy + ery + b.h * 0.7], [ecx - erx - b.w * 0.55, ecy]] },
+            { i: 1, k: seg(t, 5.7, 6.1), at: (b) => {
+              // slide along the switch arc (middle first), on the outside of the bend, then the inside
+              const out = [];
+              for (const d of [0.95, -0.95, 1.7, -1.7, 2.5, -2.5]) for (const u of [20, 15, 25, 11, 29, 7, 33]) {
+                const q = curve[u], qa = curve[u - 1], qb = curve[u + 1], tx = qb[0] - qa[0], ty = qb[1] - qa[1], tl = Math.hypot(tx, ty) || 1;
+                let px = -ty / tl, py = tx / tl; if (px * nx + py * ny < 0) { px = -px; py = -py; }
+                out.push([q[0] + px * b.h * d, q[1] + py * b.h * d]);
+              }
+              return out;
+            } },
+            { i: 2, k: seg(t, 6.7, 7.1), at: (b) => [[r0[0] + b.w * 0.25, r0[1] + b.h * 1.25], [r0[0], r0[1] + b.h * 1.3], [r0[0] - b.w * 0.25, r0[1] + b.h * 1.25], [r0[0] + b.w * 0.6 + 30, r0[1] + b.h * 0.4], [r1[0] - b.w * 0.6 - 24, r1[1]], [r1[0], r1[1] - b.h * 1.1], [(r0[0] + r1[0]) / 2 - b.w * 0.6 - 30, (r0[1] + r1[1]) / 2]] },
+          ];
+          const done = [];
+          notePlan.forEach(({ i, k, at }) => {
+            const b = NB[i]; if (!b) return;
+            const r = placeNote(b, at(b), [...obstacles, ...done.map((d) => ({ x0: d.x0 - 16, y0: d.y0 - 16, x1: d.x1 + 16, y1: d.y1 + 16, w: 12 }))], strokes);
+            done.push(r);
+            drawNote(g, notes[i], b, r, k);
+          });
           g.restore();
         }
 
@@ -412,6 +455,7 @@ export default {
             lib.fillRoundRect(g, px, py, pw, ph, 10, 'rgba(8,12,10,.9)');
             g.fillStyle = A; g.fillRect(px, py, pw * lk, 8);
             const np = fitParagraph(g, playName.toUpperCase(), pw - 60, ph * 0.48, 92, 30, 400, 'bebas', 0.98, 2);
+            balanceName(g, np, pw - 60);
             np.lines.forEach((ln, i) => text(g, ln, px + 30, py + 40 + np.size * 0.82 + i * np.lineHeight, { size: np.size, weight: 400, family: 'bebas', color: '#ffffff', tracking: 1 }));
             const sy = py + ph - 44;
             const vs = Math.min(96, fitText(g, countUp(sv, seg(t, TEND + 0.4, TEND + 1.1, ease.outCubic)), pw * 0.4, 96, 30, 400, 'condensed'));
@@ -424,6 +468,7 @@ export default {
             lib.fillRoundRect(g, px, py, pw, ph, 8, 'rgba(8,12,10,.9)');
             g.fillStyle = A; g.fillRect(px, py, 10, ph);
             const np = fitParagraph(g, playName.toUpperCase(), pw - 70, ph - 50, 84, 26, 400, 'bebas', 0.98, 2);
+            balanceName(g, np, pw - 70);
             const top = py + (ph - np.lines.length * np.lineHeight) / 2;
             np.lines.forEach((ln, i) => text(g, ln, px + 40, top + np.size * 0.8 + i * np.lineHeight, { size: np.size, weight: 400, family: 'bebas', color: '#ffffff', tracking: 1 }));
             g.restore();
@@ -456,6 +501,13 @@ export default {
         lib.grain(g, W, H, t, 0.04);
       },
     };
+    // two-line play names are re-wrapped to even widths (no lone last word)
+    function balanceName(g, np, maxW) {
+      const str = playName.toUpperCase();
+      if (np.lines.length < 2 || np.lines.join(' ') !== str.split(/\s+/).filter(Boolean).join(' ')) return;
+      g.save(); g.font = font(400, np.size, 'bebas'); const bl = lib.balanceLines(g, str, maxW); g.restore();
+      if (bl.length === np.lines.length) np.lines = bl;
+    }
     function countUp(v, k) { return lib.countUp(v, k, { decimals: statDec }); }
   },
 };

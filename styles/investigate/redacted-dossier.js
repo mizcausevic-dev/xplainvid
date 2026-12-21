@@ -1,7 +1,7 @@
 // Redacted Dossier: an open case file on a dark desk under a swinging lamp. A CLASSIFIED stamp slams
 // the cover sheet, typed findings clatter onto the report page, black redaction bars wipe across names
 // and numbers, a second stamp lands, then one bar lifts away to expose the line that matters.
-import { makeStamp, drawStamp, paperSpeckle, flicker, filmDamage, person } from './_shared.js';
+import { makeStamp, drawStamp, paperSpeckle, flicker, filmDamage, person, mipChain, pickMip } from './_shared.js';
 
 export default {
   id: 'redacted-dossier',
@@ -209,7 +209,7 @@ export default {
         pageBase(g, 23); header(g);
         text(g, '2 / 2', M, PH - 44, { size: 20, weight: 400, family: 'mono', color: '#4a4436' });
       });
-      return { coverC, reportC };
+      return { coverC, reportC, mips: new Map([[coverC, mipChain(coverC, R)], [reportC, mipChain(reportC, R)]]) };
     })();
 
     // stamps
@@ -288,7 +288,7 @@ export default {
         const drawPage = (cv, o, rot) => {
           g.save(); g.translate(o.x + PW / 2, o.y + PH / 2); g.rotate(rot);
           g.shadowColor = 'rgba(0,0,0,0.55)'; g.shadowBlur = 24; g.shadowOffsetY = 10;
-          g.drawImage(cv, -PW / 2, -PH / 2, PW, PH); g.restore();
+          g.drawImage(pickMip(g, pages.mips.get(cv)), -PW / 2, -PH / 2, PW, PH); g.restore();
         };
         if (!portrait) drawPage(pages.coverC, cover, -0.006);
         drawPage(pages.reportC, report, portrait ? 0 : 0.004);

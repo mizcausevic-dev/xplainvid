@@ -48,13 +48,18 @@ export default {
     const { ease, seg, clamp, lerp, text, font, rgba, mixColor, shade, fitText, fitParagraph, fillRoundRect, roundRect, radialGlow, onColor, ring } = lib;
     const A = p.accent, INK = '#141414', MUTED = '#77736b', PAPER = '#f3f1ec', B2 = '#2f5bff';
     const S = lib.safeArea(W, H);
-    const gap = portrait ? 22 : 24, R = portrait ? 30 : 34;
-    const cols = portrait ? 2 : 4, rows = portrait ? 6 : 3;
+    // square-ish frames get their own 3x4 grid and a stacked closing card (the 4-column landscape grid
+    // squeezes every tile into a tall, narrow box there)
+    const square = !portrait && H / W > 0.8, tall = portrait || square;
+    const gap = portrait ? 22 : square ? 20 : 24, R = portrait ? 30 : square ? 28 : 34;
+    const cols = portrait ? 2 : square ? 3 : 4, rows = portrait ? 6 : square ? 4 : 3;
     const cw = (S.w - gap * (cols - 1)) / cols, rh = (S.h - gap * (rows - 1)) / rows;
     const cell = (c, r, cs = 1, rs = 1) => ({ x: S.x + c * (cw + gap), y: S.y + r * (rh + gap), w: cw * cs + gap * (cs - 1), h: rh * rs + gap * (rs - 1) });
     // tile map: id -> rect
     const tiles = portrait
       ? { head: cell(0, 0, 2, 2), s1: cell(0, 2), ring: cell(1, 2), bars: cell(0, 3, 2, 1), feats: cell(0, 4, 2, 1), spark: cell(0, 5), cta: cell(1, 5) }
+      : square
+      ? { head: cell(0, 0, 2, 2), s1: cell(2, 0), ring: cell(2, 1), bars: cell(0, 2, 2, 1), spark: cell(2, 2), feats: cell(0, 3, 2, 1), cta: cell(2, 3) }
       : { head: cell(0, 0, 2, 2), s1: cell(2, 0), ring: cell(3, 0), bars: cell(2, 1, 2, 1), feats: cell(0, 2, 2, 1), spark: cell(2, 2), cta: cell(3, 2) };
     const order = ['head', 's1', 'ring', 'bars', 'feats', 'spark', 'cta'];
     const revealAt = { head: 0.05, s1: 1.45, ring: 1.95, bars: 2.45, feats: 2.95, spark: 3.45, cta: 3.95 };
@@ -81,7 +86,7 @@ export default {
     const labelText = (g, str, x, y, maxW, size, color = MUTED, align = 'left') => text(g, str, x, y, { size, weight: 600, color, align, baseline: 'middle', maxW });
 
     // ---------- tile painters (draw inside rect r, local progress k since reveal) ----------
-    const pad = portrait ? 30 : 34;
+    const pad = portrait ? 30 : square ? 26 : 34;
     const paint = {
       s1(g, r, k) {
         const v = statAt(st1, seg(k, 0.2, 1.4, ease.outCubic));
@@ -94,11 +99,15 @@ export default {
         lib.arrow(g, cx - 9, cy + 9, cx + 9, cy - 9, { color: A, width: 4, head: 12, p: seg(k, 0.4, 0.9, ease.outCubic) });
       },
       ring(g, r, k) {
-        const rr = Math.min(r.h * 0.19, r.w * 0.14), cx = r.x + r.w - pad - rr - 4, cy = r.y + pad + rr + 4;
+        const rr = Math.min(r.h * (square ? 0.16 : 0.19), r.w * 0.14), cx = r.x + r.w - pad - rr - 4, cy = r.y + pad + rr + 4;
         ring(g, cx, cy, rr, ring2 * seg(k, 0.2, 1.5, ease.outCubic), A, rr * 0.3, 'rgba(255,255,255,0.12)');
         drawIcon(g, 'shield', cx, cy, rr * 0.8, '#ffffff', 3);
-        let big = fitText(g, p.stat2 || ' ', r.w - pad * 2, Math.min(r.h * 0.32, 92), 18, 800);
-        if (r.h - pad - 42 - big * 0.78 < cy + rr + 8) big = fitText(g, p.stat2 || ' ', r.w - pad * 3 - rr * 2, big, 18, 800);
+        // the number sits bottom-left: either full width with its cap height under the ring, or narrowed to
+        // the space beside the ring; take whichever allows the larger size
+        const capMax = Math.min(r.h * 0.32, 92), baseY = r.y + r.h - pad - 42, ringBottom = cy + rr + 8;
+        const under = Math.min(fitText(g, p.stat2 || ' ', r.w - pad * 2, capMax, 18, 800), (baseY - ringBottom) / 0.78);
+        const beside = fitText(g, p.stat2 || ' ', r.w - pad * 3 - rr * 2, capMax, 18, 800);
+        const big = Math.max(beside, under);
         text(g, statAt(st2, seg(k, 0.2, 1.5, ease.outCubic)), r.x + pad, r.y + r.h - pad - 42, { size: big, weight: 800, color: '#ffffff', tracking: -big * 0.035 });
         labelText(g, p.stat2Label, r.x + pad, r.y + r.h - pad - 8, r.w - pad * 2, portrait ? 26 : 24, 'rgba(255,255,255,0.62)');
       },
@@ -179,7 +188,7 @@ export default {
     const head = (g, r, t, x, dark) => {
       const d = dark ? 1 : 0;
       const bgc = dark ? INK : '#ffffff', tc = dark ? '#ffffff' : INK, sub = dark ? '#b9b4aa' : MUTED;
-      const P = lerp(pad + 6, portrait ? 70 : 96, x);
+      const P = lerp(pad + 6, tall ? 70 : 96, x);
       g.save(); roundRect(g, r.x, r.y, r.w, r.h, lerp(R, R * 1.3, x)); g.clip();
       g.fillStyle = bgc; g.fillRect(r.x, r.y, r.w, r.h);
       // accent orb + rings in the corner
@@ -197,10 +206,10 @@ export default {
       }
       // headline: word-by-word rise on first reveal
       const tw = r.w - P * 2;
-      const expandedTW = portrait ? tw : tw * lerp(1, 0.6, x);
-      const titleTop = r.y + P + ks + 26 + lerp(28, portrait ? 60 : 50, x);
-      const maxH = lerp(portrait ? r.h * 0.44 : r.h * 0.5, portrait ? r.h * 0.34 : r.h * 0.42, x);
-      const tp = fitWords(lib, g, p.title, expandedTW, maxH, lerp(portrait ? 104 : 112, portrait ? 190 : 170, x), 24, 800, 'sans', 1.0, 3, -0.035);
+      const expandedTW = tall ? tw : tw * lerp(1, 0.6, x);
+      const titleTop = r.y + P + ks + 26 + lerp(28, portrait ? 60 : square ? 44 : 50, x);
+      const maxH = lerp(portrait ? r.h * 0.44 : r.h * 0.5, portrait ? r.h * 0.34 : square ? r.h * 0.3 : r.h * 0.42, x);
+      const tp = fitWords(lib, g, p.title, expandedTW, maxH, lerp(portrait ? 104 : square ? 96 : 112, portrait ? 190 : square ? 130 : 170, x), 24, 800, 'sans', 1.0, 3, -0.035);
       g.font = font(800, tp.size, 'sans');
       let wi = 0;
       tp.lines.forEach((ln, li) => {
@@ -216,8 +225,8 @@ export default {
         });
       });
       // subline at the bottom of the tile
-      const sp = fitParagraph(g, p.tagline, tw * lerp(0.9, portrait ? 1 : 0.6, x), lerp(r.h * 0.22, r.h * 0.14, x), lerp(portrait ? 34 : 30, portrait ? 40 : 38, x), 14, 500, 'sans', 1.3, 3);
-      const sy = portrait ? lerp(r.y + r.h - P - sp.lines.length * sp.lineHeight, titleTop + tp.lines.length * tp.lineHeight + 40, x)
+      const sp = fitParagraph(g, p.tagline, tw * lerp(0.9, tall ? 1 : 0.6, x), lerp(r.h * 0.22, r.h * 0.14, x), lerp(portrait ? 34 : 30, portrait ? 40 : square ? 34 : 38, x), 14, 500, 'sans', 1.3, 3);
+      const sy = tall ? lerp(r.y + r.h - P - sp.lines.length * sp.lineHeight, titleTop + tp.lines.length * tp.lineHeight + (portrait ? 40 : 34), x)
         : lerp(r.y + r.h - P - sp.lines.length * sp.lineHeight, titleTop + tp.lines.length * tp.lineHeight + 34, x);
       const sk = seg(t, 0.8, 1.4, ease.outCubic);
       sp.lines.forEach((ln, j) => text(g, ln, r.x + P, sy + sp.lineHeight * (j + 0.75), { size: sp.size, weight: 500, color: sub, alpha: sk }));
@@ -225,20 +234,24 @@ export default {
       if (x > 0.6 && dark) {
         const ek = seg(x, 0.6, 1, ease.outCubic);
         const stats = [[p.stat1, p.stat1Label, A], [p.stat2, p.stat2Label, '#ffffff'], [p.stat3, p.stat3Label, '#8fa6ff']];
-        if (portrait) {
-          const y0 = Math.max(sy + sp.lines.length * sp.lineHeight + 50, r.y + r.h * 0.6), w3 = (r.w - P * 2 - 32) / 3;
+        if (tall) {
+          // stats in a row of three boxes (number above its label), CTA pill along the bottom edge
+          const cs = portrait ? 48 : 40, ctaY = r.y + r.h - P - (portrait ? 56 : 44), boxH = portrait ? 230 : 172;
+          const y0 = Math.min(Math.max(sy + sp.lines.length * sp.lineHeight + 50, r.y + r.h * 0.6), ctaY - cs - 32 - boxH);
+          const w3 = (r.w - P * 2 - 32) / 3;
           stats.forEach(([v, l, c], i) => {
             const k = seg(t, T.expand[1] - 0.3 + i * 0.12, T.expand[1] + 0.3 + i * 0.12, ease.outCubic) * ek;
             const bx = r.x + P + i * (w3 + 16);
             g.save(); g.globalAlpha *= k; g.translate(0, (1 - k) * 20);
-            fillRoundRect(g, bx, y0, w3, 230, 26, 'rgba(255,255,255,0.07)', 'rgba(255,255,255,0.12)', 2);
-            const vs = fitText(g, v || ' ', w3 - 40, 84, 16, 800);
-            text(g, v, bx + 22, y0 + 36 + vs * 0.85, { size: vs, weight: 800, color: c, tracking: -vs * 0.03 });
-            const lp = fitParagraph(g, l, w3 - 44, 70, 28, 12, 600, 'sans', 1.15, 2);
-            lp.lines.forEach((ln, j) => text(g, ln, bx + 22, y0 + 150 + lp.lineHeight * (j + 0.7), { size: lp.size, weight: 600, color: 'rgba(255,255,255,0.6)' }));
+            fillRoundRect(g, bx, y0, w3, boxH, 26, 'rgba(255,255,255,0.07)', 'rgba(255,255,255,0.12)', 2);
+            const vs = fitText(g, v || ' ', w3 - 40, portrait ? 84 : 64, 16, 800), vy = y0 + (portrait ? 36 : 28) + vs * 0.85;
+            text(g, v, bx + 22, vy, { size: vs, weight: 800, color: c, tracking: -vs * 0.03 });
+            const ly = Math.max(vy + 22, y0 + boxH - 80);
+            const lp = fitParagraph(g, l, w3 - 44, y0 + boxH - 16 - ly, portrait ? 28 : 24, 12, 600, 'sans', 1.15, 2);
+            lp.lines.forEach((ln, j) => text(g, ln, bx + 22, ly + lp.lineHeight * (j + 0.7), { size: lp.size, weight: 600, color: 'rgba(255,255,255,0.6)' }));
             g.restore();
           });
-          ctaPill(g, r.x + P, r.y + r.h - P - 56, 48, seg(t, T.expand[1], T.expand[1] + 0.6, ease.outBack) * ek, r.w - P * 2);
+          ctaPill(g, r.x + P, ctaY, cs, seg(t, T.expand[1], T.expand[1] + 0.6, ease.outBack) * ek, r.w - P * 2);
         } else {
           const cx = r.x + r.w * 0.66, cwid = r.w - (cx - r.x) - P, hh = (r.h - P * 2 - 2 * 20) / 3;
           stats.forEach(([v, l, c], i) => {

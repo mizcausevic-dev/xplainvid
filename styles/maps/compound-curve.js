@@ -69,6 +69,9 @@ export default {
     const prog = (t) => seg(t, C0, C1, ease.inOutSine);
 
     // ---------- layout ----------
+    // Three layouts: landscape (chart left, coin stacks in a right column), portrait (stacked, coins in a row
+    // with labels under them) and square (chart across the frame, coins in a row with labels beside them).
+    const square = !portrait && W / H < 1.4;
     const mx = safe.x;
     const meas = makeCanvas(8, 8).getContext('2d');
     const titleW = portrait ? W - mx * 2 : W * 0.5;
@@ -76,15 +79,29 @@ export default {
     const titleBottom = safe.y + title.lines.length * title.lineHeight;
     const readout = portrait ? { x: mx, y: titleBottom + 30, w: W - mx * 2, align: 'left' } : { x: W - mx, y: safe.y, w: W * 0.36, align: 'right' };
     const readSize = portrait ? 120 : 112;
+    const yMax = BF * 1.08;
+    // value-axis step + the widest axis label, so the labels always sit inside the safe area
+    const vStep = (() => { const raw = yMax / 4, e = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / e; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * e; })();
+    const axisFs = portrait ? 22 : 20;
+    meas.font = font(600, axisFs, 'mono');
+    let yLabW = 0; for (let v = vStep; v < yMax && yMax >= 10; v += vStep) yLabW = Math.max(yLabW, meas.measureText(shortMoney(v)).width);
+    const axisX0 = mx + yLabW + 16 + 18; // chart origin: label column + gap + room for the camera push
     const pBase = safe.y + safe.h - 178;
     const chart = portrait
-      ? { x: mx + 70, y: readout.y + readSize + 110, w: W - mx * 2 - 80, h: 0 }
-      : { x: mx + 20, y: Math.max(titleBottom, safe.y + readSize + 60) + 70, w: W * 0.6, h: 0 };
-    chart.h = portrait ? pBase - 270 - 90 - chart.y : safe.y + safe.h - 40 - chart.y;
+      ? { x: axisX0, y: readout.y + readSize + 110, w: W - mx - 10 - axisX0, h: 0 }
+      : square ? { x: axisX0, y: Math.max(titleBottom, safe.y + readSize + 60) + 50, w: W - mx - 44 - axisX0, h: 0 }
+        : { x: axisX0, y: Math.max(titleBottom, safe.y + readSize + 60) + 70, w: W * 0.56 + mx + 20 - axisX0, h: 0 };
+    // coin stacks
+    const NC = portrait || square ? 12 : 20;
+    const rx = portrait ? 92 : square ? 50 : 82, ry = rx * 0.34;
+    const sqBase = safe.y + safe.h - 34; // square: stack base line (coin bottoms land on the safe edge)
+    const sqThick = 11;
+    const sqTop = sqBase - (NC - 1) * sqThick - ry - 40 - 30; // top of the multiplier badge over a full stack
+    chart.h = portrait ? pBase - 270 - 90 - chart.y : square ? sqTop - 92 - chart.y : safe.y + safe.h - 40 - chart.y;
     const stackArea = portrait
       ? { x: mx, y: pBase - 270, w: W - mx * 2, h: 270 }
-      : { x: chart.x + chart.w + 90, y: chart.y + 20, w: W - mx - (chart.x + chart.w + 90), h: chart.h - 20 };
-    const yMax = BF * 1.08;
+      : square ? { x: mx, y: sqTop, w: W - mx * 2, h: sqBase - sqTop }
+        : { x: chart.x + chart.w + 90, y: chart.y + 20, w: W - mx - (chart.x + chart.w + 90), h: chart.h - 20 };
     const X = (yr) => chart.x + (yr / Y) * chart.w, Yp = (v) => chart.y + chart.h - (v / yMax) * chart.h;
 
     // year markers
@@ -94,13 +111,12 @@ export default {
     if (markers[markers.length - 1] !== Y && Y - markers[markers.length - 1] < mStep * 0.5) markers.pop();
     if (markers[markers.length - 1] !== Y) markers.push(Y);
 
-    // coin stacks
-    const NC = portrait ? 12 : 20;
     const coinsB = NC, coinsC = clamp(Math.round(NC * (CF / BF)), CF > 0 ? 1 : 0, NC);
-    const rx = portrait ? 92 : 82, ry = rx * 0.34;
-    const thick = Math.min(16, (stackArea.h - ry * 2 - 40) / NC);
-    const stackX = [stackArea.x + stackArea.w * 0.27, stackArea.x + stackArea.w * 0.73];
-    const baseY = stackArea.y + stackArea.h;
+    const thick = square ? sqThick : Math.min(16, (stackArea.h - ry * 2 - 40) / NC);
+    // square: each stack sits at the left of its half with its caption and value beside it
+    const stackX = square ? [mx + rx + 12, W / 2 + rx + 12] : [stackArea.x + stackArea.w * 0.27, stackArea.x + stackArea.w * 0.73];
+    const sqLabX = stackX.map((x) => x + rx + 28), sqLabW = [W / 2 - 24 - sqLabX[0], W - mx - sqLabX[1]];
+    const baseY = square ? sqBase : stackArea.y + stackArea.h;
     // time at which the balance passes each coin threshold (bisection over the curve)
     const tAtValue = (v, fn) => {
       let lo = C0, hi = C1 + 0.01;
@@ -155,17 +171,21 @@ export default {
 
         // camera: slow push toward the curve tip
         const tipX = X(yrNow), tipY = Yp(bal(yrNow));
-        const z = 1 + (portrait ? 0.025 : 0.05) * seg(t, 0.5, C1, ease.inOutSine) * (1 - fin);
+        // the push never moves the axis labels past the left safe edge or the growth bracket past the right one
+        const zWant = 1 + (portrait ? 0.025 : 0.05) * seg(t, 0.5, C1, ease.inOutSine) * (1 - fin);
+        const leftEdge = chart.x - 16 - yLabW, rightEdge = X(Y) + 40;
+        const zL = tipX - leftEdge > 1 ? (tipX - mx) / (tipX - leftEdge) : 2;
+        const zR = rightEdge - tipX > 1 ? ((square || portrait ? W - mx : stackX[0] - rx - 24) - tipX) / (rightEdge - tipX) : 2;
+        const z = Math.max(1, Math.min(zWant, zL, zR));
         g.save();
         g.translate(tipX, tipY); g.scale(z, z); g.translate(-tipX, -tipY);
 
         // axes + grid
         g.save(); g.globalAlpha = intro;
-        const vStep = (() => { const raw = yMax / 4, e = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / e; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * e; })();
         for (let v = vStep; v < yMax && yMax >= 10; v += vStep) {
           const y = Yp(v); g.strokeStyle = rgba(CREAM, 0.08); g.lineWidth = 1.5; g.setLineDash([6, 10]);
           g.beginPath(); g.moveTo(chart.x, y); g.lineTo(chart.x + chart.w, y); g.stroke(); g.setLineDash([]);
-          text(g, shortMoney(v), chart.x - 16, y + 7, { size: portrait ? 22 : 20, weight: 600, family: 'mono', color: rgba(CREAM, 0.42), align: 'right' });
+          text(g, shortMoney(v), chart.x - 16, y + 7, { size: axisFs, weight: 600, family: 'mono', color: rgba(CREAM, 0.42), align: 'right' });
         }
         g.strokeStyle = rgba(CREAM, 0.35); g.lineWidth = 2;
         g.beginPath(); g.moveTo(chart.x, chart.y); g.lineTo(chart.x, chart.y + chart.h); g.lineTo(chart.x + chart.w * intro, chart.y + chart.h); g.stroke();
@@ -253,10 +273,16 @@ export default {
           }
           // labels
           const lk = seg(t, 0.8 + s * 0.15, 1.4 + s * 0.15, ease.outCubic);
-          const lw = stackArea.w * 0.48, ly = baseY + ry + thick + (portrait ? 48 : 44);
-          text(g, String(labels[s] || '').toUpperCase(), cx, ly, { size: portrait ? 26 : 25, weight: 700, family: 'mono', color: rgba(s ? GOLD : MINT, 0.95), align: 'center', tracking: 2, alpha: lk, maxW: lw });
           const val = s === 0 ? con(yrNow) : bal(yrNow);
-          text(g, money(t >= C1 ? finals[s] : val), cx, ly + (portrait ? 46 : 42), { size: portrait ? 40 : 40, weight: 800, color: CREAM, align: 'center', alpha: lk, maxW: lw });
+          if (square) {
+            const lx = sqLabX[s], lw = sqLabW[s], ly = baseY - 18 + thick / 2;
+            text(g, String(labels[s] || '').toUpperCase(), lx, ly, { size: 24, weight: 700, family: 'mono', color: rgba(s ? GOLD : MINT, 0.95), tracking: 2, alpha: lk, maxW: lw });
+            text(g, money(t >= C1 ? finals[s] : val), lx, ly + 46, { size: 40, weight: 800, color: CREAM, alpha: lk, maxW: lw });
+          } else {
+            const lw = Math.min(stackArea.w * 0.48, stackX[1] - stackX[0] - 28), ly = baseY + ry + thick + (portrait ? 48 : 44);
+            text(g, String(labels[s] || '').toUpperCase(), cx, ly, { size: portrait ? 26 : 25, weight: 700, family: 'mono', color: rgba(s ? GOLD : MINT, 0.95), align: 'center', tracking: 2, alpha: lk, maxW: lw });
+            text(g, money(t >= C1 ? finals[s] : val), cx, ly + (portrait ? 46 : 42), { size: portrait ? 40 : 40, weight: 800, color: CREAM, align: 'center', alpha: lk, maxW: lw });
+          }
           if (s === 1 && fin > 0 && mult > 0) {
             const bs = portrait ? 34 : 30, txt = `${mult >= 1000 ? big(mult, 1e3, 1) : mult >= 10 ? mult.toFixed(0) : mult.toFixed(1)}×`;
             const by = Math.min(topY, baseY - (n - 1) * thick) - ry - 40;

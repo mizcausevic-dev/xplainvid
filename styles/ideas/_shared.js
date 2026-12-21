@@ -1,5 +1,5 @@
 // Shared helpers for the 'ideas' collection (education + essays). Pure, deterministic geometry.
-import { clamp, lerp, noise1, TAU } from '../../engine/lib.js';
+import { clamp, lerp, noise1, TAU, fitParagraph, wrapLines, font } from '../../engine/lib.js';
 
 /** Total length of a polyline [[x,y],...]. */
 export function pathLen(pts) {
@@ -92,5 +92,33 @@ export function clipReveal(g, x, y, w, h, p, fn) {
 
 /** Measure text width with a given css font. */
 export function measure(g, str, css) { g.save(); g.font = css; const w = g.measureText(String(str ?? '')).width; g.restore(); return w; }
+
+/**
+ * fitParagraph, then re-wrap the chosen size into the same number of lines at the narrowest width,
+ * so a caption never ends on a lone orphan word. Like lib.balanceLines, but the search never goes
+ * narrower than the longest word, so balancing can never split a word mid-way.
+ * Truncated (ellipsis) fits are kept as is.
+ */
+export function fitBalanced(g, str, maxW, maxH, max, min, weight = 700, family = 'sans', lh = 1.15, maxLines = 99) {
+  const fit = fitParagraph(g, str, maxW, maxH, max, min, weight, family, lh, maxLines);
+  if (fit.lines.length < 2 || fit.lines[fit.lines.length - 1].endsWith('\u2026')) return fit;
+  const src = String(str ?? '');
+  g.save();
+  if ('letterSpacing' in g) g.letterSpacing = '0px';
+  g.font = font(weight, fit.size, family);
+  const longest = Math.max(...src.split(/\s+/).filter(Boolean).map((w) => g.measureText(w).width));
+  let lo = Math.max(longest, maxW * 0.4), hi = maxW, lines = fit.lines;
+  if (lo < hi) {
+    const base = wrapLines(g, src, hi).length;
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) / 2, l = wrapLines(g, src, mid);
+      if (l.length === base) { hi = mid; lines = l; } else lo = mid;
+    }
+    const atLo = wrapLines(g, src, lo);
+    if (atLo.length === base) lines = atLo;
+  }
+  g.restore();
+  return lines.length === fit.lines.length ? { ...fit, lines } : fit;
+}
 
 export { TAU };

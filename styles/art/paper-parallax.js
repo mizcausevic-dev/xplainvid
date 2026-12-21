@@ -87,8 +87,10 @@ export default {
         g.fillStyle = i % 2 ? C.leafHi : shade(C.leaf, -0.08); g.beginPath(); g.moveTo(x - w, y - (22 + i * 30) * s); g.lineTo(x, top); g.lineTo(x + w, y - (22 + i * 30) * s); g.closePath(); g.fill();
       }
     };
+    const houseSpans = []; // near-layer extents of every house [left, right, roof top y], so signposts can be planted clear of them
     const house = (g, x, y, s, r) => {
       const w = r.range(110, 150) * s, h = r.range(80, 105) * s, rh = h * 0.7, roof = r() < 0.5 ? C.roof : shade(C.roof, -0.2);
+      houseSpans.push([x - w / 2 - 12 * s, x + w / 2 + 12 * s, y - h - rh]);
       g.fillStyle = C.wall; g.fillRect(x - w / 2, y - h, w, h + 10);
       g.fillStyle = shade(C.wall, -0.12); g.fillRect(x + w * 0.25, y - h, w * 0.25, h + 10);
       g.fillStyle = shade(roof, -0.25); g.fillRect(x + w * 0.18, y - h - rh * 0.95, 18 * s, rh * 0.6); // chimney
@@ -183,6 +185,14 @@ export default {
     const tMax = Math.max(48, Math.min(portrait ? 112 : 104, longest ? fitText(m, longest, cardW - 120, 120, 30, 800, 'round') : 104));
     const TP = fitParagraph(m, title, cardW - 120, portrait ? 260 : 220, tMax, 30, 800, 'round', 1.04, 3);
     const SP = fitParagraph(m, sub, cardW - 120, portrait ? 120 : 100, portrait ? 38 : 32, 18, 600, 'round', 1.25, 2);
+    // even out multi-line wraps so a lone last word never dangles (same line count, balanced widths)
+    const balance = (P, str, weight) => {
+      if (P.lines.length < 2 || P.lines.join(' ') !== str.split(/\s+/).filter(Boolean).join(' ')) return; // skip clamped/ellipsized fits
+      m.font = lib.font(weight, P.size, 'round');
+      const bl = lib.balanceLines(m, str, cardW - 120);
+      if (bl.length === P.lines.length) P.lines = bl;
+    };
+    balance(TP, title, 800); balance(SP, sub, 600);
     // shrink the card to its content (short titles get a compact card, never a big empty sheet)
     const widest = Math.max(1, ...TP.lines.map((l) => { m.font = lib.font(800, TP.size, 'round'); return m.measureText(l).width; }),
       ...SP.lines.map((l) => { m.font = lib.font(600, SP.size, 'round'); return m.measureText(l).width; }));
@@ -212,9 +222,25 @@ export default {
       const screenX = portrait ? W * (i % 2 ? 0.62 : 0.3) : W * (0.32 + i * 0.12);
       const bw = portrait ? 290 : 260, size = fitText(m, s, bw - 40, portrait ? 44 : 40, 14, 800, 'round');
       // never closer than one board + gap to the previous sign (world space), so boards cannot stack
-      const wx = Math.max(screenX + camX(signT[i] + 0.5) * nearL.f + 40, lastX + bw + 90);
+      const minX = lastX + bw + 90;
+      const wx0 = Math.max(screenX + camX(signT[i] + 0.5) * nearL.f + 40, minX);
+      // the post must never run through a house: move it the shortest way out (left or right), keeping the spacing to
+      // the previous sign and, when possible, keeping the board on screen in the held final frame
+      const postHit = (x) => houseSpans.some(([a, b]) => x + 10 > a - 16 && x - 10 < b + 16);
+      const finalX = (x) => x - PAN * nearL.f - 40;
+      const onFinal = (x) => finalX(x) > bw / 2 + 10 && finalX(x) < W - bw / 2 - 40;
+      let wx = wx0;
+      if (postHit(wx0)) {
+        const cands = houseSpans.flatMap(([a, b]) => [a - 16 - 11, b + 16 + 11]).filter((x) => x >= minX && !postHit(x));
+        const keepOn = onFinal(wx0) ? cands.filter(onFinal) : [];
+        const pool = keepOn.length ? keepOn : cands;
+        if (pool.length) wx = pool.reduce((best, x) => (Math.abs(x - wx0) < Math.abs(best - wx0) ? x : best));
+      }
       lastX = wx;
-      return { s, wx, bw, size, t: signT[i] };
+      // a board that overhangs a house gets a taller post so it clears the roof
+      const py = nearL.local(wx + 40) + 18;
+      const lift = houseSpans.filter(([a, b]) => wx - bw / 2 - 8 < b && wx + bw / 2 + 34 > a).reduce((mx, [, , top]) => Math.max(mx, py - top + 16), 0);
+      return { s, wx, bw, size, t: signT[i], lift };
     });
 
     // ---------- traveller ----------
@@ -313,7 +339,7 @@ export default {
               if (k2 <= 0) return;
               const px = x + sg.wx, py = L.top + lift + L.local(sg.wx + 40) + 18;
               if (px < -sg.bw || px > W + sg.bw) return;
-              const ph = (portrait ? 190 : 160) * clamp(k2, 0, 1.3), bh = portrait ? 74 : 64;
+              const ph = Math.max(portrait ? 190 : 160, sg.lift) * clamp(k2, 0, 1.3), bh = portrait ? 74 : 64;
               g.save(); g.translate(px, py); g.rotate(Math.sin(sg.wx) * 0.06);
               g.shadowColor = 'rgba(20,24,30,.3)'; g.shadowBlur = 12; g.shadowOffsetX = 6; g.shadowOffsetY = 6;
               g.fillStyle = C.post; g.fillRect(-7, -ph, 14, ph);

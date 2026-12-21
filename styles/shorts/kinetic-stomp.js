@@ -218,7 +218,11 @@ export default {
     }
 
     // Rotating sticker badge (landscape only): kicker text on a ring around a beat-pulsing asterisk.
-    const badgeR = H * 0.2, badgeX = W * 0.82, badgeY = H * 0.47;
+    // rotating badge: sized and placed in the space right of the poster's widest line (incl. the keyword block's
+    // padding and hard shadow) so it never covers the words or leaves the frame (matters for 1:1)
+    const safeR = safe.x + safe.w;
+    const textR = lines.reduce((m, l) => Math.max(m, box.x + l.w + (l.key ? l.size * 0.44 + 34 : 0)), box.x + box.w * 0.5);
+    const badgeR = Math.max(80, Math.min(H * 0.2, (safeR - textR - 30) / 2)), badgeX = safeR - badgeR, badgeY = H * 0.47;
     function badge(g, t) {
       const k = seg(t, E + BEAT, E + BEAT + 0.4, ease.outBack);
       if (k <= 0) return;

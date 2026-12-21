@@ -1,7 +1,7 @@
 // Top Five Countdown: ranked items reveal from #N down to #1. Each gets a flip-in hero card with a
 // procedural icon, then docks into a leaderboard. Before #1 the stage goes dark for a drumroll beat,
 // then a gold reveal with rays and confetti. Ends on #1 as the hero beside the full ranked list.
-import { punch, panel, confetti } from './_shared.js';
+import { punch, panel, confetti, balanceLines } from './_shared.js';
 import { font as libFont } from '../../engine/lib.js';
 
 const INTRO = 1.3, PER = 1.9, SUSPENSE = 1.7;
@@ -111,21 +111,37 @@ export default {
     // ---- layout ----
     const top = safe.y;
     const titleBox = portrait ? { x: safe.x, y: top + 54, w: safe.w, h: 190 } : { x: safe.x, y: top + 44, w: safe.w * 0.9, h: 120 };
-    const stage = portrait ? { x: safe.x, y: top + 280, w: safe.w, h: H * 0.555 - (top + 280) } : { x: safe.x, y: top + 200, w: W * 0.43, h: safe.h - 200 };
-    const list = portrait ? { x: safe.x, y: H * 0.585, w: safe.w, h: safe.y + safe.h - H * 0.585 + 20 } : { x: W * 0.52, y: top + 200, w: safe.x + safe.w - W * 0.52, h: safe.h - 200 };
+    const square = !portrait && W / H < 1.4;
+    const stage = portrait ? { x: safe.x, y: top + 280, w: safe.w, h: H * 0.555 - (top + 280) }
+      : square ? { x: safe.x, y: top + 200, w: safe.w * 0.43, h: safe.h - 200 }
+      : { x: safe.x, y: top + 200, w: W * 0.43, h: safe.h - 200 };
+    const list = portrait ? { x: safe.x, y: H * 0.585, w: safe.w, h: safe.y + safe.h - H * 0.585 + 20 }
+      : square ? { x: safe.x + safe.w * 0.47, y: top + 200, w: safe.w * 0.53, h: safe.h - 200 }
+      : { x: W * 0.52, y: top + 200, w: safe.x + safe.w - W * 0.52, h: safe.h - 200 };
     const cardW = portrait ? stage.w : stage.w * 0.96, cardH = Math.min(stage.h, portrait ? stage.h : cardW * 0.86);
     const hero = { x: stage.x + (stage.w - cardW) / 2, y: stage.y + (stage.h - cardH) / 2, w: cardW, h: cardH };
     const rowGap = portrait ? 12 : 16, rowH = Math.min((list.h - rowGap * (n - 1)) / n, ((list.h - rowGap * 4) / 5) * 1.35);
     const listTop = list.y + (portrait ? 0 : (list.h - (rowH * n + rowGap * (n - 1))) / 2);
     const slot = (rank) => ({ x: list.x, y: listTop + (rank - 1) * (rowH + rowGap), w: list.w, h: rowH });
-    const titleFit = fitParagraph(lib.makeCanvas(4, 4).getContext('2d'), p.title, titleBox.w, titleBox.h, portrait ? 76 : 84, 26, 400, 'heavy', 1.08, portrait ? 3 : 2);
     const mg = lib.makeCanvas(4, 4).getContext('2d');
+    const titleFit = fitParagraph(mg, p.title, titleBox.w, titleBox.h, portrait ? 76 : 84, 26, 400, 'heavy', 1.08, portrait ? 3 : 2);
+    titleFit.lines = balanceLines(mg, p.title, titleFit, titleBox.w, 400, 'heavy');
+    // row anatomy (shared by fit + draw): rank badge, icon, then the label gets the rest of the row
+    const rowGeo = (h) => square
+      ? { bx: h * 0.46, bs: h * 0.6, ix: h * 1.2, is: h * 0.5, lx: h * 1.6 }
+      : { bx: h * 0.55, bs: h * 0.72, ix: h * 1.45, is: h * 0.62, lx: h * 2.05 };
     // per-item text fits (hero + row)
     const pad = cardH * 0.08;
     items.forEach((it) => {
       it.heroName = fitParagraph(mg, it.name, hero.w - pad * 2, hero.h * 0.3, portrait ? 74 : 66, 22, 400, 'heavy', 1.08, 3);
+      it.heroName.lines = balanceLines(mg, it.name, it.heroName, hero.w - pad * 2, 400, 'heavy');
       it.heroNote = fitParagraph(mg, it.note, hero.w - pad * 2, hero.h * 0.13, portrait ? 40 : 36, 16, 600, 'round', 1.2, 2);
-      it.rowSize = fitText(mg, it.name, list.w - rowH * 2.3, Math.min(rowH * 0.42, portrait ? 42 : 44), 12, 800, 'round');
+      it.heroNote.lines = balanceLines(mg, it.note, it.heroNote, hero.w - pad * 2, 600, 'round');
+      // row label: one line when it fits at a readable size, otherwise two balanced lines
+      const rg = rowGeo(rowH), rw = list.w - rg.lx - 20, rmax = Math.min(rowH * 0.42, portrait ? 42 : 44);
+      it.rowFit = fitParagraph(mg, it.name, rw, rowH * 0.84, rmax, 14, 800, 'round', 1.08, rowH > 90 ? 2 : 1);
+      it.rowFit.lines = balanceLines(mg, it.name, it.rowFit, rw, 800, 'round');
+      it.rowW = rw;
     });
 
     // ---- cached backdrop ----
@@ -224,12 +240,12 @@ export default {
       const fill = isOne ? (() => { const gr = g.createLinearGradient(x, y, x + w, y); gr.addColorStop(0, shade(A, 0.1)); gr.addColorStop(1, shade(A, -0.2)); return gr; })() : 'rgba(255,255,255,0.075)';
       panel(g, x, y, w, h, Math.min(22, h * 0.3), fill, { shadow: 'rgba(0,0,0,.3)', blur: 18, oy: 6, stroke: isOne ? null : 'rgba(255,255,255,0.1)', lw: 2 });
       if (highlight > 0) fillRoundRect(g, x, y, w, h, Math.min(22, h * 0.3), null, rgba(it.color, highlight), 4);
-      const bs = h * 0.72;
-      lib.circle(g, x + h * 0.55, y + h / 2, bs / 2, isOne ? INKC : it.color);
-      text(g, String(it.rank), x + h * 0.55, y + h / 2 + bs * 0.02, { size: bs * 0.52, family: 'heavy', weight: 400, color: isOne ? A : INKC, align: 'center', baseline: 'middle' });
-      const ic = h * 0.62;
-      g.save(); g.translate(x + h * 1.45, y + h / 2); (ICONS[it.icon] || ICONS.star)(g, ic, isOne ? INKC : it.color, isOne ? A : '#241845'); g.restore();
-      text(g, it.name, x + h * 2.05, y + h / 2 + 2, { size: it.rowSize, family: 'round', weight: 800, color: isOne ? INKC : CREAM, baseline: 'middle', maxW: w - h * 2.3 });
+      const rg = rowGeo(h), bs = rg.bs;
+      lib.circle(g, x + rg.bx, y + h / 2, bs / 2, isOne ? INKC : it.color);
+      text(g, String(it.rank), x + rg.bx, y + h / 2 + bs * 0.02, { size: bs * 0.52, family: 'heavy', weight: 400, color: isOne ? A : INKC, align: 'center', baseline: 'middle' });
+      g.save(); g.translate(x + rg.ix, y + h / 2); (ICONS[it.icon] || ICONS.star)(g, rg.is, isOne ? INKC : it.color, isOne ? A : '#241845'); g.restore();
+      const rf = it.rowFit, ly0 = y + h / 2 - ((rf.lines.length - 1) * rf.lineHeight) / 2 + 2;
+      rf.lines.forEach((ln, li) => text(g, ln, x + rg.lx, ly0 + li * rf.lineHeight, { size: rf.size, family: 'round', weight: 800, color: isOne ? INKC : CREAM, baseline: 'middle', maxW: it.rowW }));
       g.restore();
     }
 

@@ -284,12 +284,12 @@ export default {
       },
       draw(g, t) {
         // title: big hook, then tucks away; returns for the final hold
-        const tIn = seg(t, 0.15, 0.9, ease.outExpo), tOut = seg(t, 2.6, 3.2, ease.inCubic), tBack = seg(t, T.panel, T.panel + 0.8, ease.outExpo);
+        const tIn = seg(t, 0, 0.6, ease.outExpo), tOut = seg(t, 2.6, 3.2, ease.inCubic), tBack = seg(t, T.panel, T.panel + 0.8, ease.outExpo);
         const a = Math.max(tIn * (1 - tOut), tBack);
         if (a > 0) {
           const y0 = portrait ? H * 0.11 : H * 0.11;
           titleFit.lines.forEach((ln, i) => {
-            const k = Math.max(seg(t, 0.15 + i * 0.12, 0.9 + i * 0.12, ease.outExpo) * (1 - tOut), seg(t, T.panel + i * 0.1, T.panel + 0.8 + i * 0.1, ease.outExpo));
+            const k = Math.max(seg(t, i * 0.1, 0.6 + i * 0.1, ease.outExpo) * (1 - tOut), seg(t, T.panel + i * 0.1, T.panel + 0.8 + i * 0.1, ease.outExpo));
             text(g, ln, W / 2, y0 + titleFit.lineHeight * (i + 0.75) + (1 - k) * 30, { size: titleFit.size, weight: 800, family: 'grotesk', color: '#fbf7ff', align: 'center', alpha: k, tracking: -titleFit.size * 0.025, shadow: { color: 'rgba(0,0,0,.6)', blur: 30, y: 6 } });
           });
         }
@@ -310,7 +310,7 @@ export default {
         if (hudA > 0) {
           const hx = portrait ? W / 2 : 120, hy = portrait ? H * 0.11 : H * 0.12;
           g.save(); g.globalAlpha = hudA;
-          const label = `${str(p.layerLabel)} ${Math.max(1, st + 1)} / ${L}`.trim();
+          const label = `${str(p.layerLabel)} ${clamp(st + 1, 1, L)} / ${L}`.trim(); // st is L once the stack is done
           const s = portrait ? 40 : 34;
           g.font = lib.font(700, s, 'grotesk'); const lw = Math.min(W * 0.7, g.measureText(label).width);
           const bw = lw + 60 + L * 26, bx = portrait ? hx - bw / 2 : hx;

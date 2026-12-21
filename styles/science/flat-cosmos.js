@@ -1,5 +1,7 @@
 // Flat Vector Cosmos: a friendly flat-vector science plate. Layered planets drift in slow parallax,
 // a single beam of white light crosses the frame, enters a glass prism and fans out into a labelled spectrum.
+import { balanceWords } from './_shared.js';
+
 export default {
   id: 'flat-cosmos',
   title: 'Flat Vector Cosmos',
@@ -35,15 +37,22 @@ export default {
     const SPEC = ['#ff5d5d', '#ff9a4a', '#ffd23f', '#5ccf7d', '#3ec1c9', '#4d7cfe', '#9b6bff'];
 
     // ---------- layout ----------
+    const sq = !portrait && W / H < 1.2;
     const L = portrait
-      ? { cx: W * 0.29, cy: H * 0.47, side: 300, rayX: W * 0.6, y0: H * 0.325, y1: H * 0.635, labX: W * 0.635, labR: W - safe.x, titleY: safe.y + 10, titleW: safe.w, titleH: 330, titleMax: 104, factY: H * 0.68, factW: safe.w, factH: 230 }
-      : { cx: W * 0.45, cy: H * 0.6, side: 310, rayX: W * 0.735, y0: H * 0.38, y1: H * 0.86, labX: W * 0.76, labR: W - safe.x, titleY: safe.y + 6, titleW: W * 0.52, titleH: 240, titleMax: 92, factY: H * 0.715, factW: W * 0.355, factH: 200 };
+      ? { cx: W * 0.29, cy: H * 0.47, side: 300, rayX: W * 0.6, fanMax: 52, labX: W * 0.635, labR: W - safe.x, titleY: safe.y + 10, titleW: safe.w, titleH: 330, titleMax: 104, factY: H * 0.705, factW: safe.w, factH: 230 }
+      : sq ? { cx: W * 0.34, cy: H * 0.52, side: 260, rayX: W * 0.7, fanMax: 40, labX: W * 0.74, labR: W - safe.x, titleY: safe.y + 6, titleW: safe.w, titleH: 200, titleMax: 80, factY: H * 0.76, factW: W * 0.6, factH: 170 }
+      : { cx: W * 0.45, cy: H * 0.5, side: 310, rayX: W * 0.735, fanMax: 40, labX: W * 0.76, labR: W - safe.x, titleY: safe.y + 6, titleW: W * 0.52, titleH: 240, titleMax: 92, factY: H * 0.715, factW: W * 0.355, factH: 200 };
     const s = L.side, hgt = s * Math.sqrt(3) / 2;
     const P = { top: [L.cx, L.cy - hgt * 2 / 3], bl: [L.cx - s / 2, L.cy + hgt / 3], br: [L.cx + s / 2, L.cy + hgt / 3] };
     const at = (a, b, f) => [lerp(a[0], b[0], f), lerp(a[1], b[1], f)];
-    const N = at(P.top, P.bl, 0.56), E = at(P.top, P.br, 0.5);
-    const S = [-40, N[1] + (N[0] + 40) * 0.2];
-    const nRays = 7, labelsN = Math.max(0, p.bands.length);
+    // Refraction (schematic, symmetric path): the beam climbs into the left face, is bent toward the base so it
+    // crosses the glass parallel to the base, then every colour is bent toward the base again on the way out.
+    // Red is deviated least (top of the fan), violet most (bottom); no band leaves above the undeviated line.
+    const N = at(P.top, P.bl, 0.56), E = at(P.top, P.br, 0.56);
+    const DEG = Math.PI / 180, aIn = 16 * DEG, aRed = 4 * DEG, aViolet = L.fanMax * DEG;
+    const S = [-40, N[1] + (N[0] + 40) * Math.tan(aIn)];
+    const nRays = 7, labelsN = Math.max(0, p.bands.length), fanDX = L.rayX - E[0];
+    L.y0 = E[1] + Math.tan(aRed) * fanDX; L.y1 = E[1] + Math.tan(aViolet) * fanDX;
     const rayY = (k) => lerp(L.y0, L.y1, (k + 0.5) / nRays);
     const rayHalf = (L.y1 - L.y0) / nRays / 2;
     const labelRay = (i) => (labelsN <= 1 ? 3 : Math.round((i * (nRays - 1)) / (labelsN - 1)));
@@ -97,11 +106,27 @@ export default {
     // ---------- text pre-measure ----------
     const mg = lib.makeCanvas(8, 8).getContext('2d');
     const head = fitParagraph(mg, p.title, L.titleW, L.titleH, L.titleMax, 30, 800, 'round', 1.06, 3);
-    const factP = fitParagraph(mg, p.fact, L.factW - 64, L.factH - 70, portrait ? 50 : 40, 18, 600, 'round', 1.28, 4);
-    const labSize = Math.min(portrait ? 42 : 36, rayHalf * 1.2);
+    if (head.lines.length > 1) { mg.font = lib.font(800, head.size, 'round'); head.lines = balanceWords(lib, mg, head.lines, L.titleW); }
+    const factP = fitParagraph(mg, p.fact, L.factW - 64, L.factH - 70, portrait ? 50 : sq ? 34 : 40, 18, 600, 'round', 1.28, 4);
+    // labels sit on their own evenly spaced rows (leader lines run from each band to its label)
+    const labSize = portrait ? 42 : sq ? 32 : 36, labGap = labSize * 1.85;
+    const labMid = clamp((L.y0 + L.y1) / 2, safe.y + labGap * 3.5, safe.y + safe.h - labGap * 3.5);
+    const labY = (i) => labMid + ((labelsN <= 1 ? 0 : i / (labelsN - 1)) - 0.5) * labGap * (Math.max(2, labelsN) - 1) * (labelsN <= 1 ? 0 : 1);
     const labW = L.labR - L.labX - labSize * 1.2;
     const labSizes = p.bands.map((b) => fitText(mg, String(b || ''), labW, labSize, 12, 700, 'grotesk'));
     const kick = String(p.kicker || '').toUpperCase();
+    // title block bounds (kicker + headline); small decorative planets are moved clear of it, including their drift
+    mg.font = lib.font(800, head.size, 'round');
+    const tyTop = L.titleY, tyBot = L.titleY + (kick ? (portrait ? 34 : 28) * 1.7 + 22 : 0) + head.lines.length * head.lineHeight + 10;
+    const txR = safe.x + Math.max(kick ? kick.length * (portrait ? 34 : 28) * 0.75 + 44 : 0, ...head.lines.map((ln) => mg.measureText(ln).width));
+    for (const pl of planets) {
+      if (pl.r > 60) continue;
+      const drift = 12 * 9 * pl.depth, pad = pl.r * 1.3 + 24;
+      if (pl.y + pad > tyTop && pl.y - pad < tyBot && pl.x + pad > safe.x - 20 && pl.x - drift - pad < txR) {
+        const nx = txR + pad + drift;
+        if (nx < W - pl.r - 20) pl.x = nx; else pl.y = tyBot + pad;
+      }
+    }
 
     // ---------- timeline ----------
     const T = { beam: [1.2, 2.9], split: [3.0, 4.9], labels: 5.1, fact: 8.0, pulse: 9.6 };
@@ -240,12 +265,15 @@ export default {
           if (!String(b || '').trim()) return;
           const k = seg(t, T.labels + i * 0.22, T.labels + i * 0.22 + 0.45, ease.outBack);
           if (k <= 0) return;
-          const ri = labelRay(i), [bx, by] = cam(L.rayX + 10, rayY(ri));
+          const ri = labelRay(i), [bx, bandY] = cam(L.rayX + 10, rayY(ri)), by = labY(i);
           const lx = Math.min(L.labX, L.labR - labW - labSize * 1.2) + 0;
           g.save(); g.globalAlpha = clamp(k);
-          g.strokeStyle = rgba(SPEC[ri], 0.9); g.lineWidth = 3; g.beginPath(); g.moveTo(bx + 8, by); g.lineTo(lerp(bx + 8, lx, clamp(k)), by); g.stroke();
-          circle(g, lx + labSize * 0.35, by, labSize * 0.32 * clamp(k), SPEC[ri]);
-          text(g, b, lx + labSize * 0.95 + (1 - clamp(k)) * 20, by, { size: labSizes[i], weight: 700, family: 'grotesk', color: CREAM, baseline: 'middle' });
+          // leader: out of the band, then over to the label row
+          const kx = clamp(k), ex = lx - labSize * 0.1, mx = bx + 8 + (ex - bx - 8) * 0.45;
+          g.strokeStyle = rgba(SPEC[ri], 0.9); g.lineWidth = 3; g.lineJoin = 'round';
+          lib.polyline(g, [[bx + 8, bandY], [mx, bandY], [lerp(mx, ex, 0.6), by], [ex, by]], kx, { color: rgba(SPEC[ri], 0.9), width: 3 });
+          circle(g, lx + labSize * 0.35, by, labSize * 0.32 * kx, SPEC[ri]);
+          text(g, b, lx + labSize * 0.95 + (1 - kx) * 20, by, { size: labSizes[i], weight: 700, family: 'grotesk', color: CREAM, baseline: 'middle' });
           g.restore();
         });
 

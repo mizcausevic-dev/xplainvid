@@ -122,8 +122,13 @@ export function fitWords(lib, g, str, maxW, maxH, max = 96, min = 12, weight = 7
     const widest = words.reduce((m, w) => Math.max(m, g.measureText(w).width + Math.max(0, tracking) * s * w.length), 0);
     g.restore();
     if (widest > maxW) continue;
-    const r = lib.fitParagraph(g, str, maxW, maxH, s, s, weight, family, lh, maxLines);
-    if (r.lines.length <= maxLines && r.lines.length * r.lineHeight <= maxH) return r;
+    // wrap directly: lib.fitParagraph would hand back an ellipsis-truncated block that also "fits" the box,
+    // which made a too-large size win over a smaller one that shows the whole text
+    g.save(); g.font = lib.font(weight, s, family);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    const lines = lib.wrapLines(g, str, maxW);
+    g.restore();
+    if (lines.length <= maxLines && lines.length * s * lh <= maxH) return { size: s, lines, lineHeight: s * lh };
   }
   return lib.fitParagraph(g, str, maxW, maxH, Math.max(min, s), min, weight, family, lh, maxLines);
 }

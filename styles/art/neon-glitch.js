@@ -224,16 +224,20 @@ export default {
         g.restore();
       }
       rain(g, t, flood ? 0.25 : 0.55, flood ? 0.4 : 0.8);
-      const maxW = W * (portrait ? 0.9 : 0.86);
-      const size = fitText(g, word, maxW, portrait ? 300 : 440, 40, 400, 'condensed');
-      g.save(); g.translate(W / 2, H / 2); g.rotate(style === 1 ? -0.07 : 0); g.scale(punch, punch);
-      const split = 6 + 40 * Math.exp(-lt * 6);
+      // fit the whole visual footprint (word + both chromatic ghosts + bracket padding) inside the safe width
+      const SPLIT0 = 46, BRK = style === 1 ? 90 : 0, pad = SPLIT0 * 2 + BRK;
+      const size = fitText(g, word, safe.w * 0.92 - pad, portrait ? 300 : 440, 40, 400, 'condensed');
+      g.save(); g.font = font(400, size, 'condensed'); const ww = g.measureText(word).width; g.restore();
+      // the punch-in never pushes the footprint past the safe area
+      const sc = Math.min(punch, safe.w / Math.max(1, ww + pad));
+      g.save(); g.translate(W / 2, H / 2); g.rotate(style === 1 ? -0.07 : 0); g.scale(sc, sc);
+      const split = 6 + (SPLIT0 - 6) * Math.exp(-lt * 6);
       if (flood) {
         g.save(); g.font = font(400, size, 'condensed'); g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillStyle = rgba(B, 0.9); g.fillText(word, -split * 0.6, split * 0.2);
         g.fillStyle = '#08060e'; g.fillText(word, 0, 0); g.restore();
       } else neonText(g, word, 0, 0, size, split, style === 0 ? mixColor(A, '#ffffff', 0.3) : mixColor(B, '#ffffff', 0.3), style === 0 ? A : B);
-      if (style === 1) { g.save(); g.font = font(400, size, 'condensed'); const ww = Math.min(maxW, g.measureText(word).width); g.restore(); brackets(g, -ww / 2 - 40, -size * 0.62, ww + 80, size * 1.24, 60, rgba(WHITE, 0.85), 5); }
+      if (style === 1) { brackets(g, -ww / 2 - 40, -size * 0.62, ww + 80, size * 1.24, 60, rgba(WHITE, 0.85), 5); }
       g.restore();
       // chrome
       const cs = portrait ? 30 : 26;

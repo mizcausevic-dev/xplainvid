@@ -70,7 +70,13 @@ export default {
 
     // ---------- layout + camera ----------
     const Z = 1.2; // final camera zoom
-    const Rs = portrait ? { x: W * 0.1, y: H * 0.405, w: W * 0.8, h: H * 0.205 } : { x: W * 0.46, y: H * 0.24, w: W * 0.42, h: H * 0.62 };
+    // square: the text column takes the left ~45%, so the route is fitted into the clear area right of it
+    // (below the locator inset); portrait and landscape keep their own map rects
+    const square = !portrait && W / H < 1.4;
+    const colW0 = portrait ? W - safe.x * 2 : Math.min(720, W * 0.38);
+    const Rs = portrait ? { x: W * 0.1, y: H * 0.405, w: W * 0.8, h: H * 0.205 }
+      : square ? { x: safe.x + colW0 + 70, y: H * 0.33, w: W - safe.x - 20 - (safe.x + colW0 + 70), h: H * 0.6 }
+        : { x: W * 0.46, y: H * 0.24, w: W * 0.42, h: H * 0.62 };
     const Cend = portrait ? { x: W / 2, y: H * 0.5 } : { x: W - W / (2 * Z), y: H / 2 + H * 0.02 };
     const toMap = (r) => ({ x: (r.x - W / 2) / Z + Cend.x, y: (r.y - H / 2) / Z + Cend.y, w: r.w / Z, h: r.h / Z });
     let proj = fitProjection(bb, toMap(Rs));
@@ -156,7 +162,7 @@ export default {
 
     // ---------- text layout ----------
     const mx = safe.x;
-    const colW = portrait ? W - mx * 2 : Math.min(720, W * 0.38);
+    const colW = colW0;
     const kick = String(p.kicker || '').toUpperCase();
     const headStr = String(p.headline || '').toUpperCase();
     const meas = makeCanvas(8, 8).getContext('2d');
@@ -199,7 +205,7 @@ export default {
         gr.addColorStop(0, rgba(paperBg, 0)); gr.addColorStop(1, rgba(paperBg, 0.94));
         g.fillStyle = gr; g.fillRect(0, y0, W, H - y0);
       } else {
-        const x1 = mx + colW + 160;
+        const x1 = mx + colW + (square ? 50 : 160); // square: stop the wash before the route area
         const gr = g.createLinearGradient(0, 0, x1, 0);
         gr.addColorStop(0, rgba(paperBg, 0.95)); gr.addColorStop(0.72, rgba(paperBg, 0.88)); gr.addColorStop(1, rgba(paperBg, 0));
         g.fillStyle = gr; g.fillRect(0, 0, x1, H);
@@ -211,12 +217,13 @@ export default {
       if (k <= 0 || !str) return;
       g.save(); g.font = font(800, size, 'sans'); if ('letterSpacing' in g) g.letterSpacing = '2px';
       const s = String(str).toUpperCase(), tw = Math.min(g.measureText(s).width, W * 0.42), bw = tw + 28, bh = size * 1.55;
+      const leftLim = portrait ? 16 : mx + colW + 24; // never under the text column
       let bx = x - bw / 2, by = dir > 0 ? y + 26 : y - 26 - bh;
       if (by < zone.top || by + bh > zone.bottom) { // no room above/below: hang the label beside the marker
         by = y - bh / 2; bx = side > 0 ? x + 30 : x - 30 - bw;
-        if (bx < 16 || bx + bw > W - 16) bx = side > 0 ? x - 30 - bw : x + 30;
+        if (bx < leftLim || bx + bw > W - 16) bx = side > 0 ? x - 30 - bw : x + 30;
       }
-      bx = clamp(bx, 16, W - bw - 16); by = clamp(by, 16, H - bh - 16);
+      bx = clamp(bx, leftLim, W - bw - 16); by = clamp(by, 16, H - bh - 16);
       g.globalAlpha *= clamp(k); g.translate(bx + bw / 2, by + bh / 2); g.scale(lerp(0.7, 1, ease.outBack(clamp(k))), lerp(0.7, 1, ease.outBack(clamp(k)))); g.translate(-(bx + bw / 2), -(by + bh / 2));
       g.fillStyle = rgba('#000000', 0.18); g.fillRect(bx + 5, by + 5, bw, bh);
       g.fillStyle = dark ? INK : PAPER; g.fillRect(bx, by, bw, bh);

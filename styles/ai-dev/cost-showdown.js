@@ -61,7 +61,29 @@ export default {
     const barAt = (i) => T.bars + i * T.barGap;
 
     // ---------- layout ----------
-    const titleFit = fitParagraph(lib.makeCanvas(8, 8).getContext('2d'), str(p.title).toUpperCase(), portrait ? safe.w : safe.w * 0.9, portrait ? 250 : 190, portrait ? 112 : 104, 40, 400, 'condensed', 1.0, 2);
+    const square = !portrait && W / H < 1.2;
+    const mc = lib.makeCanvas(8, 8).getContext('2d');
+    const titleFit = fitParagraph(mc, str(p.title).toUpperCase(), portrait ? safe.w : safe.w * 0.9, portrait ? 250 : 190, portrait ? 112 : 104, 40, 400, 'condensed', 1.0, 2);
+    // balance a two-line title (e.g. "MONTHLY AI BILL: / WHO WINS?" rather than a one-word orphan)
+    if (titleFit.lines.length === 2 && !titleFit.lines[1].endsWith('\u2026')) {
+      const words = titleFit.lines.join(' ').split(/\s+/).filter(Boolean);
+      mc.font = font(400, titleFit.size, 'condensed');
+      const limit = portrait ? safe.w : safe.w * 0.9;
+      let best = null;
+      for (let k = 1; k < words.length; k++) {
+        const a = words.slice(0, k).join(' '), b = words.slice(k).join(' ');
+        const wmax = Math.max(mc.measureText(a).width, mc.measureText(b).width);
+        if (wmax > limit) continue;
+        // prefer breaking after punctuation ("MONTHLY AI BILL: / WHO WINS?"), then the most even split
+        const score = wmax - (/[:;,.!?]$/.test(words[k - 1]) ? limit : 0);
+        if (!best || score < best.score) best = { score, lines: [a, b] };
+      }
+      if (best) titleFit.lines = best.lines;
+    }
+    mc.font = font(400, titleFit.size, 'condensed');
+    const titleLineW = Math.max(1, ...titleFit.lines.map((ln) => mc.measureText(ln).width + ln.length));
+    // stomp-in starts big but never wider than the frame
+    const titleSlam = Math.max(1, Math.min(1.7, (W * 0.96) / titleLineW));
     const titleH = titleFit.lines.length * titleFit.lineHeight;
     const cols = [];
     if (!portrait) {
@@ -74,12 +96,43 @@ export default {
       const off = Math.max(0, (bottom - top - (rh * n + gap * (n - 1))) / 2); // centre short lists
       for (let i = 0; i < n; i++) cols.push({ x: safe.x, w: safe.w, y: top + off + i * (rh + gap), h: rh, horizontal: true });
     }
-    const mc = lib.makeCanvas(8, 8).getContext('2d');
-    const nameS = names.map((nm, i) => fitText(mc, nm.toUpperCase() || ' ', (portrait ? safe.w * 0.92 : cols[i].w - 20), portrait ? 64 : 58, 22, 400, 'condensed'));
+    const nameS0 = names.map((nm, i) => fitText(mc, nm.toUpperCase() || ' ', (portrait ? safe.w * 0.92 : cols[i].w - 20), portrait ? 64 : 58, 22, 400, 'condensed'));
+    // columns sit side by side, so they share one name size and one note size (notes may wrap to 2 lines)
+    const nameS = portrait ? nameS0 : nameS0.map(() => Math.min(...nameS0));
     const notes = names.map((_, i) => str((p.notes || [])[i]));
+    let noteCol = null;
+    if (!portrait) {
+      const size = Math.min(...notes.map((nt, i) => (nt ? fitParagraph(mc, nt, cols[i].w * 0.9, 64, 28, 16, 600, 'sans', 1.15, 2).size : 28)));
+      mc.font = font(600, size, 'sans');
+      noteCol = { size, lines: notes.map((nt, i) => (nt ? lib.wrapLines(mc, nt, cols[i].w * 0.9).slice(0, 2) : [])) };
+    }
+    // column layout: one shared price size; the winner's tag leaves room for its crown inside the column
+    const colPS = portrait ? 0 : Math.min(...costs.map((v, i) => fitText(mc, money(v), cols[i].w * 0.92 - (i === win ? 92 : 0), 78, 24, 400, 'condensed')));
+    const colBarTop = (i) => { const c = cols[i], frac = maxC > 0 ? costs[i] / maxC : 0; return c.base - Math.max(10, (c.base - c.top - 110) * Math.max(0.04, frac)); };
+
+    const wideStamp = portrait || square; // percent and verdict side by side
+    const stampW = portrait ? 860 : square ? 640 : 540, stampH = portrait ? 270 : square ? 220 : 280;
+    // stamp resting place (columns layout): centred over the winner, inside safe, in the free band between the
+    // title and the price tags it overlaps, scaled down if that band is too short. Never covers a price.
+    let stampPos = null;
+    if (!portrait && showStamp) {
+      const ROT = 0.13, cs = Math.cos(ROT), sn = Math.sin(ROT);
+      const top = safe.y + titleH + 18;
+      let sc = 1, cx = 0, bottom = 0;
+      for (let it = 0; it < 3; it++) {
+        const hx = ((stampW * cs + stampH * sn) / 2) * sc;
+        cx = clamp(cols[win].x + cols[win].w / 2, safe.x + hx, safe.x + safe.w - hx);
+        bottom = Math.min(...cols.map((c, j) => {
+          const right = c.x + c.w + (j === win ? 0 : 20);
+          if (right < cx - hx || c.x > cx + hx) return safe.y + safe.h;
+          return colBarTop(j) - 26 - colPS * 0.92 - 30; // top of the unit label above the price tag
+        })) - 14;
+        sc = Math.min(1, Math.max(0.45, (bottom - top) / (stampW * sn + stampH * cs)));
+      }
+      stampPos = { cx, cy: (top + bottom) / 2, sc };
+    }
 
     // ---------- stamp (pre-rendered with an ink-wear mask) ----------
-    const stampW = portrait ? 860 : 540, stampH = portrait ? 270 : 280;
     const stamp = lib.makeCanvas(stampW, stampH);
     {
       const g = stamp.getContext('2d');
@@ -87,8 +140,8 @@ export default {
       roundRect(g, 10, 10, stampW - 20, stampH - 20, 30); g.stroke();
       g.lineWidth = 4; roundRect(g, 30, 30, stampW - 60, stampH - 60, 20); g.stroke();
       const pctStr = `-${pct}%`;
-      if (portrait) {
-        const ps = fitText(g, pctStr, stampW * 0.46, 210, 40, 400, 'condensed');
+      if (wideStamp) {
+        const ps = fitText(g, pctStr, stampW * 0.46, portrait ? 210 : 170, 40, 400, 'condensed');
         text(g, pctStr, 60, stampH / 2 + 4, { size: ps, weight: 400, family: 'condensed', color: A, baseline: 'middle' });
         g.font = font(400, ps, 'condensed'); const pw = g.measureText(pctStr).width;
         const vf = fitParagraph(g, str(p.verdict).toUpperCase(), stampW - pw - 150, stampH - 110, 70, 20, 400, 'heavy', 1.05, 2);
@@ -167,7 +220,7 @@ export default {
           if (isWin && winK > 0) { g.strokeStyle = rgba(A, winK); g.lineWidth = 8; g.strokeRect(bx - 12, by - 12, barW + 24, bh + 12); }
           // price tag on top of the bar
           const val = costs[i] * seg(t, barAt(i), barAt(i) + T.barDur, ease.outCubic);
-          const ps = fitText(g, money(costs[i]), c.w * 0.98, portrait ? 80 : 78, 24, 400, 'condensed');
+          const ps = colPS;
           const tagY = by - 26;
           const tagW = text(g, money(val), bx, tagY, { size: ps, weight: 400, family: 'condensed', color: INK, alpha: clamp(bk * 3) });
           if (isWin && winK > 0) { g.save(); g.globalAlpha = clamp(winK); crown(g, bx + tagW + 54, tagY - ps * 0.36, 32 * winK, '#f5c542'); g.restore(); }
@@ -184,7 +237,7 @@ export default {
         // name + note under the baseline
         g.globalAlpha *= nk;
         text(g, names[i].toUpperCase(), c.x + c.w * 0.08, c.base + 22 + nameS[i] * 0.82, { size: nameS[i], weight: 400, family: 'condensed', color: INK, maxW: c.w - 20 });
-        text(g, notes[i], c.x + c.w * 0.08, c.base + 34 + nameS[i] * 0.82 + 34, { size: 28, weight: 600, color: rgba(INK, 0.62), maxW: c.w * 0.92 });
+        noteCol.lines[i].forEach((ln, j) => text(g, ln, c.x + c.w * 0.08, c.base + 34 + nameS[i] * 0.82 + 6 + noteCol.size * (1 + j * 1.15), { size: noteCol.size, weight: 600, color: rgba(INK, 0.62), maxW: c.w * 0.92 }));
       } else {
         // portrait row: name, horizontal bar, price at the bar end, coins trail
         const ny = c.y + nameS[i] * 0.82;
@@ -229,14 +282,10 @@ export default {
       if (!showStamp) return;
       const k = seg(t, T.stamp, T.stamp + 0.28, ease.inCubic), ka = seg(t, T.stamp - 0.05, T.stamp + 0.05);
       if (ka <= 0) return;
-      let cx, cy;
-      if (!portrait) {
-        const c = cols[win];
-        const frac = maxC > 0 ? costs[win] / maxC : 0, barTop = c.base - Math.max(10, (c.base - c.top - 110) * Math.max(0.04, frac));
-        cx = c.x + c.w / 2; cy = Math.max(c.top - 30 + stampH * 0.5, barTop - 150 - stampH * 0.5);
-        cx = clamp(cx, safe.x + stampW * 0.48, safe.x + safe.w - stampW * 0.48);
-      } else { cx = W / 2; cy = safe.y + safe.h - 170; }
-      const sc = lerp(2.4, 1, k), rot = -0.13;
+      let cx, cy, fit = 1;
+      if (stampPos) ({ cx, cy, sc: fit } = stampPos);
+      else { cx = W / 2; cy = safe.y + safe.h - 170; }
+      const sc = lerp(2.4, 1, k) * fit, rot = -0.13;
       const sh = lib.shake(t, T.stamp + 0.28, 16, 0.5, 9);
       g.save(); g.translate(cx + sh[0], cy + sh[1]); g.rotate(rot); g.scale(sc, sc); g.globalAlpha = ka * lerp(0.35, 0.92, k);
       g.globalCompositeOperation = 'multiply';
@@ -247,7 +296,7 @@ export default {
       if (sp > 0) {
         const r = lib.rng(77);
         g.save(); g.fillStyle = rgba(A, 0.85);
-        for (let i = 0; i < 16; i++) { const a = r() * TAU, d = (stampW * 0.5 + r() * 120) * sp; lib.circle(g, cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.6, r.range(3, 11) * sp); }
+        for (let i = 0; i < 16; i++) { const a = r() * TAU, d = (stampW * 0.5 * fit + r() * 120) * sp; lib.circle(g, cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.6, r.range(3, 11) * sp); }
         g.restore();
       }
     };
@@ -260,13 +309,13 @@ export default {
         // title slam
         const tk = seg(t, T.title, T.title + 0.3, ease.inCubic), ta = seg(t, T.title, T.title + 0.1);
         g.save(); g.globalAlpha = ta;
-        const ty0 = safe.y;
+        const ty0 = safe.y, tcy = ty0 + titleH / 2, ts = lerp(titleSlam, 1, tk);
+        // the whole title block stomps in as one piece (lines never cross each other)
+        g.translate(W / 2, tcy); g.scale(ts, ts); g.translate(-W / 2, -tcy);
         titleFit.lines.forEach((ln, i) => {
           const y = ty0 + titleFit.lineHeight * (i + 0.84);
-          g.save(); g.translate(W / 2, y - titleFit.size * 0.35); g.scale(lerp(1.7, 1, tk), lerp(1.7, 1, tk)); g.translate(-W / 2, -(y - titleFit.size * 0.35));
           text(g, ln, W / 2 + 7, y + 7, { size: titleFit.size, weight: 400, family: 'condensed', color: OPT[0], align: 'center', tracking: 1 });
           text(g, ln, W / 2, y, { size: titleFit.size, weight: 400, family: 'condensed', color: INK, align: 'center', tracking: 1 });
-          g.restore();
         });
         g.restore();
         for (let i = 0; i < n; i++) drawColumn(g, t, i);

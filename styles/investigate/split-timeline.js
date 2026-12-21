@@ -50,7 +50,7 @@ export default {
     return out;
   },
 
-  setup({ W, H, portrait, p, lib }) {
+  setup({ W, H, portrait, p, lib, safe }) {
     const { ease, seg, clamp, lerp, text, font, rgba, makeCanvas, rng, mixColor, shade, fillRoundRect, TAU, fitText, noise1 } = lib;
     const CA = p.colorA, CB = p.colorB, WHITE = '#f2f0ea', INK = '#07090c';
     const start = parseClock(p.startTime, 21 * 60 + 40);
@@ -68,14 +68,24 @@ export default {
     order.forEach(([s, i], j) => { evTime[s + i] = 1.6 + (j + 0.5) * (8.2 / Math.max(1, m)); });
 
     // ---------- geometry ----------
-    const half = portrait ? { w: W, h: H / 2 } : { w: W / 2, h: H };
+    // portrait and square stack the two places top/bottom; only wide frames sit them side by side
+    const stack = portrait || W / H < 1.3, sq = stack && !portrait;
+    const half = stack ? { w: W, h: H / 2 } : { w: W / 2, h: H };
     const sides = [
       { key: 'A', color: CA, loc: p.locationA, events: evA, scene: p.sceneA, ox: 0, oy: 0, mirror: false },
-      { key: 'B', color: CB, loc: p.locationB, events: evB, scene: p.sceneB, ox: portrait ? 0 : W / 2, oy: portrait ? H / 2 : 0, mirror: !portrait },
+      { key: 'B', color: CB, loc: p.locationB, events: evB, scene: p.sceneB, ox: stack ? 0 : W / 2, oy: stack ? H / 2 : 0, mirror: !stack },
     ];
-    const clockR = portrait ? 104 : 140;
+    const clockR = portrait ? 104 : sq ? 84 : 140;
+    // per-mode type sizes: name, digital clock, event stamp, event text (max), event text offset, max row height
+    const TY = portrait ? { name: 92, dig: 46, stamp: 30, ev: 40, evDy: 58, row: 132 } : sq ? { name: 74, dig: 38, stamp: 28, ev: 32, evDy: 0, row: 76 } : { name: 104, dig: 50, stamp: 32, ev: 42, evDy: 64, row: 168 };
     // per-side layout in local half coordinates
     const lay = (sd) => {
+      if (sq) {
+        // square: compact rows (stamp and text share one line), list bottom of B stays inside safe
+        const top = sd.key === 'A' ? 96 : 40;
+        const listTop = top + 104, listBottom = sd.key === 'A' ? half.h - 28 : H - (H - safe.y - safe.h) * 0.8 - half.h;
+        return { name: { x: 64, y: top + 40, w: W - 128 - clockR * 2 - 40 }, clock: { x: W - 64 - clockR, y: top + clockR + 24 }, list: { x: 64, y: listTop, w: W - 128 - clockR * 2 - 60, h: listBottom - listTop } };
+      }
       if (portrait) {
         const top = sd.key === 'A' ? 200 : 70;
         const listTop = top + 130, listBottom = sd.key === 'A' ? half.h - 40 : H * 0.84 - half.h;
@@ -194,11 +204,11 @@ export default {
       return { ...fp, lines: best };
     };
     // final card geometry
-    const F = portrait ? { clock: { x: W / 2, y: 600 }, R: 170, revealY: 880, chipsY: 1330 } : { clock: { x: W / 2, y: 262 }, R: 122, revealY: 430, chipsY: 870 };
+    const F = portrait ? { clock: { x: W / 2, y: 600 }, R: 170, revealY: 880, chipsY: 1330 } : sq ? { clock: { x: W / 2, y: 250 }, R: 128, revealY: 420, chipsY: 880 } : { clock: { x: W / 2, y: 262 }, R: 122, revealY: 430, chipsY: 870 };
 
     return {
       draw(g, t) {
-        const open = seg(t, 0.05, 0.95, ease.inOutExpo);
+        const open = seg(t, 0, 0.8, ease.outExpo);
         const mk = seg(t, TM, TMe, ease.inOutCubic);
         const fin = seg(t, TMe - 0.2, TMe + 0.6, ease.outCubic);
         const mins = clockAt(t);
@@ -211,19 +221,19 @@ export default {
         sides.forEach((sd, si) => {
           const dir = si === 0 ? 1 : -1;
           // merge: halves slide toward each other and overlap with additive light
-          const slide = mk * (portrait ? half.h * 0.5 : half.w * 0.5) * dir;
-          const ox = sd.ox + (portrait ? 0 : slide), oy = sd.oy + (portrait ? slide : 0);
+          const slide = mk * (stack ? half.h * 0.5 : half.w * 0.5) * dir;
+          const ox = sd.ox + (stack ? 0 : slide), oy = sd.oy + (stack ? slide : 0);
           g.save();
           // reveal from the centre slit
-          const cxs = portrait ? 0 : W / 2, cys = portrait ? H / 2 : 0;
+          const cxs = stack ? 0 : W / 2, cys = stack ? H / 2 : 0;
           g.beginPath();
-          if (portrait) { const hh = (H / 2) * open; if (si === 0) g.rect(0, cys - hh + slide, W, hh); else g.rect(0, cys + slide, W, hh); }
+          if (stack) { const hh = (H / 2) * open; if (si === 0) g.rect(0, cys - hh + slide, W, hh); else g.rect(0, cys + slide, W, hh); }
           else { const hw = (W / 2) * open; if (si === 0) g.rect(cxs - hw + slide, 0, hw, H); else g.rect(cxs + slide, 0, hw, H); }
           g.clip();
           if (mk > 0 && si === 1) g.globalCompositeOperation = 'lighter';
           g.globalAlpha = 1 - 0.35 * mk;
           // slow parallax drift of the plate
-          const drift = (portrait ? 30 : 40) * (t / 14) * (si ? -1 : 1);
+          const drift = (stack ? 30 : 40) * (t / 14) * (si ? -1 : 1);
           g.translate(ox - half.w * 0.06 + drift, oy - half.h * 0.06);
           g.drawImage(sd.plate, 0, 0);
           liveDetail(g, sd, t);
@@ -232,7 +242,7 @@ export default {
         g.restore();
         g.globalCompositeOperation = 'source-over';
         // readability scrims
-        if (!portrait) {
+        if (!stack) {
           const sl = g.createLinearGradient(0, 0, W / 2, 0); sl.addColorStop(0, 'rgba(5,7,10,0.82)'); sl.addColorStop(0.75, 'rgba(5,7,10,0.2)'); sl.addColorStop(1, 'rgba(5,7,10,0.35)');
           const sr = g.createLinearGradient(W, 0, W / 2, 0); sr.addColorStop(0, 'rgba(5,7,10,0.82)'); sr.addColorStop(0.75, 'rgba(5,7,10,0.2)'); sr.addColorStop(1, 'rgba(5,7,10,0.35)');
           g.fillStyle = sl; g.fillRect(0, 0, W / 2, H); g.fillStyle = sr; g.fillRect(W / 2, 0, W / 2, H);
@@ -245,45 +255,45 @@ export default {
         const dk = open * (1 - mk);
         if (dk > 0) {
           g.save(); g.globalAlpha = dk;
-          if (portrait) { const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, CA); gr.addColorStop(1, CB); g.fillStyle = gr; g.fillRect(0, H / 2 - 3, W, 6); }
+          if (stack) { const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, CA); gr.addColorStop(1, CB); g.fillStyle = gr; g.fillRect(0, H / 2 - 3, W, 6); }
           else { const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, CA); gr.addColorStop(1, CB); g.fillStyle = gr; g.fillRect(W / 2 - 3, 0, 6, H); }
           // travelling sync pulse
           const ph = lib.fract(t * 0.6);
           g.fillStyle = 'rgba(255,255,255,0.9)';
-          if (portrait) g.fillRect(ph * W - 40, H / 2 - 3, 80, 6); else g.fillRect(W / 2 - 3, ph * H - 40, 6, 80);
+          if (stack) g.fillRect(ph * W - 40, H / 2 - 3, 80, 6); else g.fillRect(W / 2 - 3, ph * H - 40, 6, 80);
           g.restore();
         }
         // the slit flash at the very start
-        if (t < 1.0) { const f = Math.sin(seg(t, 0, 1.0) * Math.PI); g.fillStyle = `rgba(255,255,255,${0.85 * f})`; if (portrait) g.fillRect(0, H / 2 - 4 - 30 * f, W, 8 + 60 * f); else g.fillRect(W / 2 - 4 - 30 * f, 0, 8 + 60 * f, H); }
+        if (t < 1.0) { const f = Math.sin(seg(t, 0, 1.0) * Math.PI); g.fillStyle = `rgba(255,255,255,${0.85 * f})`; if (stack) g.fillRect(0, H / 2 - 4 - 30 * f, W, 8 + 60 * f); else g.fillRect(W / 2 - 4 - 30 * f, 0, 8 + 60 * f, H); }
 
         // ---- per-side UI ----
         const ui = (1 - seg(t, TM - 0.3, TM + 0.4)) ;
         sides.forEach((sd, si) => {
           const L = sd.L, ox = sd.ox, oy = sd.oy;
-          const nk = seg(t, 0.55 + si * 0.15, 1.1 + si * 0.15, ease.outExpo) * ui;
+          const nk = seg(t, 0.08 + si * 0.12, 0.6 + si * 0.12, ease.outExpo) * ui;
           if (nk > 0) {
             g.save(); g.globalAlpha = nk; g.translate(ox + (1 - nk) * (si ? 40 : -40), oy);
             const al = sd.mirror ? 'right' : 'left', nx = sd.mirror ? L.name.x + L.name.w : L.name.x;
-            const nsize = fitText(g, sd.loc.toUpperCase(), L.name.w, portrait ? 92 : 104, 30, 400, 'bebas');
+            const nsize = fitText(g, sd.loc.toUpperCase(), L.name.w, TY.name, 30, 400, 'bebas');
             g.fillStyle = sd.color; g.fillRect(sd.mirror ? nx - 64 : nx, L.name.y - nsize * 0.95, 64, 8);
             text(g, sd.loc.toUpperCase(), nx, L.name.y, { size: nsize, weight: 400, family: 'bebas', color: WHITE, align: al, tracking: 2, shadow: { color: 'rgba(0,0,0,0.6)', blur: 16, y: 3 } });
             g.restore();
           }
           // clock (slides to centre on merge)
-          const ck = seg(t, 0.7, 1.3, ease.outBack);
+          const ck = seg(t, 0.25, 0.85, ease.outBack);
           const cx0 = ox + L.clock.x, cy0 = oy + L.clock.y;
           const cx = lerp(cx0, F.clock.x, mk), cy = lerp(cy0, F.clock.y, mk), R = lerp(clockR, F.R, mk);
           if (ck > 0 && fin < 1) {
             g.save(); g.translate(cx, cy); g.scale(ck, ck); g.translate(-cx, -cy);
             drawClock(g, cx, cy, R, mins, sd.color, 1 - fin);
-            const ds = portrait ? 46 : 50;
+            const ds = TY.dig;
             text(g, digital(mins), cx, cy + R + ds * 1.1, { size: ds, weight: 700, family: 'mono', color: WHITE, align: 'center', alpha: (1 - fin) * (1 - mk), shadow: { color: rgba(sd.color, 0.6), blur: 16, y: 0 } });
             g.restore();
           }
           // events
           const evs = sd.events;
           if (evs.length && ui > 0) {
-            const lr = L.list, rowH = Math.min(portrait ? 132 : 168, lr.h / Math.max(1, evs.length));
+            const lr = L.list, rowH = Math.min(TY.row, lr.h / Math.max(1, evs.length));
             const tx = lr.x + 44;
             evs.forEach((e, i) => {
               const et = evTime[sd.key + i]; if (t < et - 0.05) return;
@@ -295,9 +305,12 @@ export default {
               g.fillStyle = rgba(sd.color, 0.5); g.fillRect(lr.x + 10, y - 10, 3, rowH);
               lib.circle(g, lr.x + 11.5, y + 4, latest ? 11 : 8, latest ? sd.color : INK, sd.color, 3);
               if (latest) lib.circle(g, lr.x + 11.5, y + 4, 11 + 14 * lib.fract((t - et) * 1.2), null, rgba(sd.color, 0.6 * (1 - lib.fract((t - et) * 1.2))), 2);
-              text(g, digital(clockAt(et)).slice(0, 5), tx, y + 14, { size: portrait ? 30 : 32, weight: 700, family: 'mono', color: sd.color });
-              const fp = lib.fitParagraph(g, e, lr.w - 44, rowH - (portrait ? 56 : 64), portrait ? 40 : 42, 16, 800, 'sans', 1.1, 2);
-              fp.lines.forEach((ln, li) => text(g, ln, tx, y + (portrait ? 58 : 64) + li * fp.lineHeight, { size: fp.size, weight: 800, color: WHITE, maxW: lr.w - 44, shadow: { color: 'rgba(0,0,0,0.6)', blur: 10, y: 2 } }));
+              const sw = text(g, digital(clockAt(et)).slice(0, 5), tx, y + 14, { size: TY.stamp, weight: 700, family: 'mono', color: sd.color });
+              // square: the event text sits on the stamp's line; otherwise it sits under the stamp
+              const ex = sq ? tx + sw + 18 : tx, ew = lr.x + lr.w - ex;
+              const fp = lib.fitParagraph(g, e, ew, sq ? rowH - 18 : rowH - TY.evDy, TY.ev, 16, 800, 'sans', 1.1, 2);
+              const ey = sq ? y + 14 : y + TY.evDy;
+              fp.lines.forEach((ln, li) => text(g, ln, ex, ey + li * fp.lineHeight, { size: fp.size, weight: 800, color: WHITE, maxW: ew, shadow: { color: 'rgba(0,0,0,0.6)', blur: 10, y: 2 } }));
               g.restore();
             });
           }
@@ -317,17 +330,17 @@ export default {
           const rk = seg(t, TMe + 0.1, TMe + 0.8, ease.outExpo);
           if (rk > 0) {
             const ry = F.revealY + (portrait ? 140 : 110);
-            const fp = balanced(g, p.reveal.toUpperCase(), portrait ? W * 0.88 : W * 0.8, portrait ? 330 : 270, portrait ? 140 : 150, 36, 'bebas', 0.96, 3);
+            const fp = balanced(g, p.reveal.toUpperCase(), stack ? W * 0.88 : W * 0.8, portrait ? 330 : 270, portrait ? 140 : sq ? 130 : 150, 36, 'bebas', 0.96, 3);
             g.save(); g.globalAlpha = rk; g.translate(0, (1 - rk) * 30);
             fp.lines.forEach((ln, i) => text(g, ln, W / 2, ry + fp.size * 0.85 + i * fp.lineHeight, { size: fp.size, weight: 400, family: 'bebas', color: WHITE, align: 'center', tracking: 2, shadow: { color: 'rgba(0,0,0,0.7)', blur: 24, y: 4 } }));
             g.restore();
             // location chips joined at the centre
             const ck2 = seg(t, TMe + 0.5, TMe + 1.1, ease.outCubic);
             if (ck2 > 0) {
-              const cy = Math.min(H - (portrait ? 330 : 100), Math.max(F.chipsY, ry + fp.lines.length * fp.lineHeight + 50)), cs = portrait ? 34 : 30;
+              const cy = Math.min(H - (portrait ? 330 : sq ? 120 : 100), Math.max(F.chipsY, ry + fp.lines.length * fp.lineHeight + 50)), cs = portrait ? 34 : 30;
               g.save(); g.globalAlpha = ck2;
               const chip = (str, col, right) => {
-                g.font = font(700, cs, 'mono'); const w = Math.min(portrait ? W * 0.4 : W * 0.3, g.measureText(str).width + 48);
+                g.font = font(700, cs, 'mono'); const w = Math.min(stack ? W * 0.4 : W * 0.3, g.measureText(str).width + 48);
                 const x = right ? W / 2 + 70 : W / 2 - 70 - w;
                 fillRoundRect(g, x, cy - cs, w, cs * 2, cs, rgba(col, 0.16), col, 2);
                 text(g, str, x + w / 2, cy, { size: cs, weight: 700, family: 'mono', color: col, align: 'center', baseline: 'middle', maxW: w - 40 });
@@ -341,7 +354,7 @@ export default {
           }
         }
         // cinematic bars + grain
-        if (!portrait) { g.fillStyle = '#000'; g.fillRect(0, 0, W, 44); g.fillRect(0, H - 44, W, 44); }
+        if (!stack) { g.fillStyle = '#000'; g.fillRect(0, 0, W, 44); g.fillRect(0, H - 44, W, 44); }
         lib.vignette(g, W, H, 0.45);
         lib.grain(g, W, H, t, 0.06);
       },

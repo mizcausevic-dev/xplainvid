@@ -37,6 +37,8 @@ export default {
   setup({ W, H, portrait, p, lib, safe, THREE, kit, renderer }) {
     const { ease, seg, clamp, lerp, text, rgba, mixColor, shade, fitText, fitParagraph, font, rng } = lib;
     const A = p.accent;
+    // square canvases get their own layout: headline column on the left, a smaller disc low on the right
+    const square = !portrait && W / H < 1.3;
     const dark = p.paperTone === 'dark';
     const PAPER = dark ? '#111113' : '#ece6db', INK = dark ? '#efe9df' : '#121214', MUTED = dark ? '#8b867e' : '#7d766c';
     const title = String(p.title || '').trim();
@@ -92,9 +94,12 @@ export default {
 
     // ---------- backdrop poster (canvas texture, laid out in screen space) ----------
     const TW = portrait ? 1152 : 2048, TH = portrait ? 2048 : 1152;
-    const disc = portrait ? { x: W * 0.5, y: H * 0.6, r: W * 0.31 } : { x: W * 0.715, y: H * 0.5, r: H * 0.3 };
+    const disc = portrait ? { x: W * 0.5, y: H * 0.6, r: W * 0.31 } : square ? { x: W * 0.75, y: H * 0.64, r: H * 0.22 } : { x: W * 0.715, y: H * 0.5, r: H * 0.3 };
     const meas = lib.makeCanvas(8, 8).getContext('2d');
-    const tBox = portrait ? { x: safe.x, y: safe.y + 110, w: safe.w, h: H * 0.36 } : { x: safe.x, y: safe.y + 120, w: W * 0.62, h: H * 0.6 };
+    // square: the headline column ends before the glass sphere's left edge in the final hold (disc.x - 0.8 r - margin)
+    const tBox = portrait ? { x: safe.x, y: safe.y + 110, w: safe.w, h: H * 0.36 }
+      : square ? { x: safe.x, y: safe.y + 120, w: disc.x - disc.r * 0.8 - 40 - safe.x, h: H * 0.42 }
+      : { x: safe.x, y: safe.y + 120, w: W * 0.62, h: H * 0.6 };
     const longest = title.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), '');
     const maxT = Math.max(80, Math.min(portrait ? 210 : 230, longest ? fitText(meas, longest, tBox.w, 240, 40, 900, 'sans') : 230));
     const TP = fitParagraph(meas, title, tBox.w, tBox.h, maxT, 40, 900, 'sans', 0.94, portrait ? 4 : 3);
@@ -163,7 +168,7 @@ export default {
       clearcoat: 1, clearcoatRoughness: 0.04, specularIntensity: 1, envMapIntensity: 1.25,
       attenuationColor: new THREE.Color(mixColor(A, '#ffffff', 0.82)), attenuationDistance: 4,
     });
-    const R0 = portrait ? 1.15 : 1.22;
+    const R0 = portrait ? 1.15 : square ? 0.86 : 1.22;
     const big = icosphere(5);
     const blob = new THREE.Mesh(big.geo, glassMat); blob.frustumCulled = false; scene.add(blob);
     const small = icosphere(3);
@@ -185,7 +190,9 @@ export default {
     };
 
     // blob path in screen fractions (u, v) + world z, eased stop-to-stop: each stop is a beat
-    const keys = portrait
+    const keys = square
+      ? [{ t: 0, u: 0.7, v: 0.6, z: 0.6 }, { t: 1.5, u: 0.7, v: 0.6, z: 0.6 }, { t: 3.4, u: 0.3, v: 0.38, z: 0.85 }, { t: 6.0, u: 0.5, v: 0.56, z: 0.7 }, { t: 8.6, u: 0.75, v: 0.64, z: 0.5 }]
+      : portrait
       ? [{ t: 0, u: 0.5, v: 0.6, z: 0.6 }, { t: 1.5, u: 0.5, v: 0.6, z: 0.6 }, { t: 3.4, u: 0.34, v: 0.36, z: 0.8 }, { t: 6.0, u: 0.64, v: 0.46, z: 0.7 }, { t: 8.6, u: 0.5, v: 0.6, z: 0.5 }]
       : [{ t: 0, u: 0.6, v: 0.5, z: 0.6 }, { t: 1.5, u: 0.6, v: 0.5, z: 0.6 }, { t: 3.4, u: 0.33, v: 0.42, z: 0.9 }, { t: 6.0, u: 0.5, v: 0.6, z: 0.7 }, { t: 8.6, u: 0.715, v: 0.5, z: 0.5 }];
     const pathAt = (t) => {
@@ -265,7 +272,7 @@ export default {
           const ly = portrait ? Math.min(e.y + 80, H * 0.76) : safe.y + 86;
           const kc = clamp(ck), wipe = seg(kc, 0.3, 1, ease.outCubic);
           g.save(); g.globalAlpha = Math.min(1, kc * 2);
-          const jx = portrait ? lx : lx + bw * 0.2, jy = portrait ? ly - bh / 2 : ly + bh / 2;
+          const jx = portrait ? lx : lx + bw * (square ? 0.6 : 0.2), jy = portrait ? ly - bh / 2 : ly + bh / 2;
           g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(e.x, e.y); g.lineTo(lerp(e.x, jx, seg(kc, 0, 0.4)), lerp(e.y, jy, seg(kc, 0, 0.4))); g.stroke();
           g.beginPath(); g.arc(e.x, e.y, 7, 0, Math.PI * 2); g.fillStyle = PAPER; g.fill(); g.stroke();
           if (wipe > 0) {
@@ -279,7 +286,7 @@ export default {
         // final subline
         const sk = seg(t, 8.8, 9.6, ease.outExpo);
         if (sk > 0 && sub) {
-          const box = portrait ? { x: safe.x, y: H * 0.805, w: safe.w, h: 150 } : { x: safe.x, y: H * 0.835, w: W * 0.5, h: 110 };
+          const box = portrait ? { x: safe.x, y: H * 0.805, w: safe.w, h: 150 } : { x: safe.x, y: H * 0.835, w: square ? tBox.w : W * 0.5, h: 110 };
           const sp = fitParagraph(g, sub, box.w, box.h, portrait ? 50 : 46, 20, 600, 'sans', 1.18, 2);
           g.save(); g.globalAlpha = sk; g.translate(0, (1 - sk) * 24);
           g.fillStyle = A; g.fillRect(box.x, box.y - sp.size * 1.0, 64 * sk, 6);

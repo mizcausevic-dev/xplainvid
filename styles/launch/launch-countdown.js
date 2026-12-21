@@ -36,6 +36,11 @@ export default {
     const A = p.accent, HOT = '#ff2d55', BLUE = '#2e6bff', BLACK = '#09090b', WHITE = '#ffffff';
     const S = lib.safeArea(W, H);
     const cx = W / 2, cy = portrait ? H * 0.45 : H / 2;
+    // square-ish frames: a smaller timer ring with the kicker and T-minus readout stacked above/below it
+    // (the landscape left/right placement would sit right on the ring)
+    const square = !portrait && H / W > 0.8;
+    const MB = portrait ? 64 : 56; // marquee band height
+    const RING = portrait ? W * 0.43 : square ? H * 0.3 : H * 0.4, RING_OUT = RING + 22 + 26;
     const beats = [
       { n: '3', t: 0.8, bg: BLUE, fg: WHITE },
       { n: '2', t: 1.9, bg: HOT, fg: WHITE },
@@ -143,7 +148,7 @@ export default {
             g.beginPath(); g.arc(cx, cy, lerp(H * 0.25, DIAG * 0.5, rk), 0, TAU); g.stroke();
           }
           // timer arc
-          const rr = portrait ? W * 0.43 : H * 0.4;
+          const rr = RING;
           lib.ring(g, cx, cy, rr, 1, rgba(b.fg, 0.16), 10);
           lib.ring(g, cx, cy, rr, seg(lt, 0, dur, ease.linear), b.fg, 10);
           for (let i = 0; i < 60; i++) { const a = (i / 60) * TAU - Math.PI / 2, l = i % 5 === 0 ? 26 : 12; g.strokeStyle = rgba(b.fg, i % 5 === 0 ? 0.6 : 0.25); g.lineWidth = 3; g.beginPath(); g.moveTo(cx + Math.cos(a) * (rr + 22), cy + Math.sin(a) * (rr + 22)); g.lineTo(cx + Math.cos(a) * (rr + 22 + l), cy + Math.sin(a) * (rr + 22 + l)); g.stroke(); }
@@ -161,6 +166,10 @@ export default {
           if (portrait) {
             kicker(g, S.y + 40, 1, 70, b.fg);
             text(g, `T-00:00:0${b.n}`, cx, S.y + S.h - 10, { size: 34, weight: 700, family: 'mono', color: rgba(b.fg, 0.7), align: 'center', baseline: 'middle', tracking: 4 });
+          } else if (square) {
+            const top = cy - RING_OUT, bot = cy + RING_OUT;
+            kicker(g, (MB + top) / 2, 1, Math.min(60, (top - MB) * 0.62), b.fg);
+            text(g, `T-00:00:0${b.n}`, cx, (bot + H - MB) / 2, { size: 30, weight: 700, family: 'mono', color: rgba(b.fg, 0.75), align: 'center', baseline: 'middle', tracking: 4 });
           } else {
             kicker(g, cy, 1, 64, b.fg, W * 0.155, W * 0.24);
             text(g, `T-00:00:0${b.n}`, W * 0.845, cy, { size: 30, weight: 700, family: 'mono', color: rgba(b.fg, 0.75), align: 'center', baseline: 'middle', tracking: 4 });
@@ -224,7 +233,9 @@ export default {
             g.restore();
           }
           g.restore();
-          // CTA
+          // confetti in front (second half)
+          drawConfetti(g, t, 1);
+          // CTA (drawn over the front confetti so the label always reads)
           const ck = seg(t, T.cta, T.cta + 0.5, ease.outBack);
           const cta = String(p.cta || '').trim();
           if (ck > 0 && cta) {
@@ -239,14 +250,12 @@ export default {
             lib.arrow(g, w / 2 - cs * 1.75, 0, w / 2 - cs * 0.9, 0, { color: HOT, width: cs * 0.14, head: cs * 0.42 });
             g.restore();
           }
-          // confetti in front (second half)
-          drawConfetti(g, t, 1);
           // go flash
           const fl = 1 - seg(after, 0, 0.22, ease.outQuad);
           if (fl > 0) { g.fillStyle = rgba(WHITE, 0.9 * fl); g.fillRect(0, 0, W, H); }
         }
         // ---- marquee bands frame the whole piece ----
-        const mb = portrait ? 64 : 56;
+        const mb = MB;
         const mk2 = seg(t, 0.1, 0.6, ease.outExpo);
         g.save(); g.translate(0, -mb * (1 - mk2)); marquee(g, 0, mb, t, 160, bi === 2 && t < T.go); g.restore();
         g.save(); g.translate(0, mb * (1 - mk2)); marquee(g, H - mb, mb, t, -160, bi === 2 && t < T.go); g.restore();

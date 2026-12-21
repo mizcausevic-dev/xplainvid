@@ -1,6 +1,8 @@
 // Cell Voyage: a microscopic journey. We rack-focus through drifting out-of-focus cells onto one living cell,
 // tour its labelled organelles, dive onto the membrane where molecules stream through protein channels,
 // then pull back to a held, fully annotated cell.
+import { balanceWords } from './_shared.js';
+
 export default {
   id: 'cell-voyage',
   title: 'Cell Voyage',
@@ -37,7 +39,9 @@ export default {
     const INK = '#3a1530', MEM = '#c2407a', NUC = '#6b3fa0', MITO = '#ff8f5a', ER = '#e0609c', CYTO = '#f8d3dc', BG = '#fbeae6';
 
     // ---------- layout ----------
-    const C = portrait ? { x: W * 0.5, y: H * 0.5, R: 400 } : { x: W * 0.62, y: H * 0.53, R: 372 };
+    // square (1:1) gets its own layout: full-width title on top, the cell lower right, a left column for card + labels
+    const sq = !portrait && W / H < 1.2;
+    const C = portrait ? { x: W * 0.5, y: H * 0.5, R: 400 } : sq ? { x: W * 0.62, y: H * 0.625, R: 272 } : { x: W * 0.62, y: H * 0.53, R: 372 };
     const chanA = -0.62;                                       // membrane angle where the channels sit
     const radius = (a, t) => C.R * (1 + 0.035 * (noise2(Math.cos(a) * 1.3 + 7, Math.sin(a) * 1.3 + t * 0.22, 3) - 0.5) * 2 + 0.012 * Math.sin(a * 5 + t * 1.1));
     const R = rng(77);
@@ -58,7 +62,7 @@ export default {
     // background cells (blurred depth layers) + foreground bokeh
     const bgCells = Array.from({ length: 9 }, (_, i) => ({ x: R() * W, y: R() * H, r: R.range(110, 240), d: R.range(0.2, 0.5), hue: i % 3 }));
     const bokeh = Array.from({ length: 10 }, () => ({ x: R() * W, y: R() * H, r: R.range(40, 120), d: R.range(1.4, 2.2), a: R.range(0.12, 0.28) }));
-    const freeMol = Array.from({ length: 18 }, () => ({ a: chanA + R.range(-0.5, 0.5), d: R.range(1.12, 1.6), ph: R() * TAU, sp: R.range(0.2, 0.5) }));
+    const freeMol = Array.from({ length: 18 }, () => ({ a: chanA + R.range(-0.5, 0.5), d: R.range(1.12, sq ? 1.4 : 1.6), ph: R() * TAU, sp: R.range(0.2, 0.5) }));
 
     // pre-rendered blurred background cells (downsampled = cheap depth-of-field)
     const DS = 10, bgCan = lib.makeCanvas(Math.ceil(W / DS), Math.ceil(H / DS)), bg = bgCan.getContext('2d');
@@ -92,12 +96,16 @@ export default {
 
     // ---------- type ----------
     const mg = lib.makeCanvas(8, 8).getContext('2d');
-    const titleBox = portrait ? { w: safe.w, h: 220, max: 96 } : { w: C.x - C.R - safe.x - 40, h: 320, max: 92 };
-    const head = fitParagraph(mg, p.title, titleBox.w, titleBox.h, titleBox.max, 26, 400, 'heavy', 1.04, portrait ? 2 : 4);
+    const titleBox = portrait ? { w: safe.w, h: 220, max: 96 } : sq ? { w: safe.w, h: 190, max: 88 } : { w: C.x - C.R - safe.x - 40, h: 320, max: 92 };
+    const head = fitParagraph(mg, p.title, titleBox.w, titleBox.h, titleBox.max, 26, 400, 'heavy', 1.04, portrait || sq ? 2 : 4);
+    if (head.lines.length > 1) { mg.font = lib.font(400, head.size, 'heavy'); head.lines = balanceWords(lib, mg, head.lines, titleBox.w); }
     const kick = String(p.kicker || '');
-    const pillS = portrait ? 36 : 32;
+    const kickS = portrait ? 30 : sq ? 26 : 24, kickH = portrait ? 52 : sq ? 48 : 44;
+    const pillS = portrait ? 36 : sq ? 30 : 32, pillMaxW = portrait ? W * 0.4 : sq ? W * 0.34 : W * 0.22;
     const parts = p.parts.map((s) => String(s || '').trim());
-    const flowUnit = fitParagraph(mg, p.flowUnit, portrait ? safe.w * 0.9 : titleBox.w, portrait ? 100 : 96, portrait ? 38 : 32, 16, 600, 'sans', 1.2, 2);
+    // stat card column: full width in portrait, the left column in square, the title column in landscape
+    const cardW = portrait ? safe.w : sq ? C.x - C.R - safe.x - 24 : titleBox.w;
+    const flowUnit = fitParagraph(mg, p.flowUnit, portrait ? safe.w * 0.9 : cardW - 60, portrait ? 100 : 96, portrait ? 38 : sq ? 28 : 32, 16, 600, 'sans', 1.2, 2);
 
     // anchors in world coordinates for each label index
     const anchorW = (i, t) => {
@@ -107,13 +115,16 @@ export default {
       const r = radius(chanA, t); return [C.x + Math.cos(chanA) * r, C.y + Math.sin(chanA) * r];
     };
     // overview label positions (screen), side: label grows to the left (-1) or right (+1)
+    // portrait: the third label sits under the title block, however many lines the title takes
+    const titleBottomP = safe.y + 4 + (kick ? kickH + 26 : 0) + head.size * 0.9 + (head.lines.length - 1) * head.lineHeight + head.size * 0.22;
     const labelPos = portrait
-      ? [[safe.x, H * 0.75, 1], [W - safe.x, H * 0.75, -1], [safe.x, H * 0.27, 1], [W - safe.x, H * 0.3, -1]]
+      ? [[safe.x, H * 0.75, 1], [W - safe.x, H * 0.75, -1], [safe.x, Math.max(H * 0.27, titleBottomP + pillS * 0.85 + 26), 1], [W - safe.x, H * 0.3, -1]]
+      : sq ? [[safe.x, H * 0.8, 1], [W - safe.x, H * 0.875, -1], [safe.x, H * 0.385, 1], [W - safe.x, H * 0.335, -1]]
       : [[C.x - C.R - 30, H * 0.83, -1], [W - safe.x, H * 0.86, -1], [C.x - C.R * 0.55, safe.y + 10, 1], [W - safe.x, H * 0.2, -1]];
     const labelT = [2.4, 3.4, 4.4, 7.2];
 
     const drawPill = (g, str, x, y, side, k, hl) => {
-      const sz = Math.min(pillS, fitText(g, str, portrait ? W * 0.4 : W * 0.22, pillS, 13, 700, 'sans'));
+      const sz = Math.min(pillS, fitText(g, str, pillMaxW, pillS, 13, 700, 'sans'));
       g.save(); g.font = lib.font(700, sz, 'sans'); const tw = g.measureText(str).width; g.restore();
       const w = tw + sz * 1.3, h = sz * 1.7, x0 = side > 0 ? x : x - w;
       g.save(); g.globalAlpha *= clamp(k); g.translate(x0 + w / 2, y); g.scale(lerp(0.8, 1, clamp(k)), lerp(0.8, 1, clamp(k)));
@@ -285,8 +296,8 @@ export default {
         if (ck > 0) {
           const v = countUp(p.flowValue, seg(t, 7.6, 9.2, ease.outCubic) + seg(t, 10.9, 11.6), { compact: p.flowValue >= 1e6 });
           const fin = seg(t, 10.9, 11.5);
-          const bx = portrait ? safe.x : safe.x, by = portrait ? H * 0.8 : (fin > 0 ? H * 0.62 : H * 0.62);
-          const vs = portrait ? 96 : 84, bw = portrait ? safe.w : titleBox.w;
+          const bx = safe.x, by = portrait ? H * 0.8 : sq ? H * 0.47 : H * 0.62;
+          const vs = portrait ? 96 : sq ? 76 : 84, bw = cardW;
           g.save(); g.globalAlpha = ck; g.translate(0, (1 - ck) * 30);
           const vsz = Math.min(vs, fitText(g, v, bw - 120, vs, 24, 400, 'heavy'));
           const bh = vsz * 1.05 + flowUnit.lines.length * flowUnit.lineHeight + 54;
@@ -301,15 +312,15 @@ export default {
         // ---------- title ----------
         const tk = Math.max(window01(t, 0.6, 5.8, 0.7, 0.4), seg(t, 10.4, 11.1, ease.outCubic));
         if (tk > 0) {
-          const y0 = portrait ? safe.y + 4 : H * 0.17;
+          const y0 = portrait ? safe.y + 4 : sq ? safe.y - 6 : H * 0.17;
           g.save(); g.globalAlpha = tk; g.translate(0, (1 - tk) * 26);
           if (kick) {
-            g.font = lib.font(700, portrait ? 30 : 24, 'mono');
+            g.font = lib.font(700, kickS, 'mono');
             const kw = Math.min(titleBox.w, g.measureText(kick.toUpperCase()).width + 34);
-            fillRoundRect(g, safe.x, y0, kw, portrait ? 52 : 44, 10, INK);
-            text(g, kick.toUpperCase(), safe.x + 17, y0 + (portrait ? 27 : 23), { size: portrait ? 30 : 24, weight: 700, family: 'mono', color: '#ffffff', baseline: 'middle', maxW: kw - 34 });
+            fillRoundRect(g, safe.x, y0, kw, kickH, 10, INK);
+            text(g, kick.toUpperCase(), safe.x + 17, y0 + kickH / 2 + 1, { size: kickS, weight: 700, family: 'mono', color: '#ffffff', baseline: 'middle', maxW: kw - 34 });
           }
-          head.lines.forEach((ln, i) => text(g, ln, safe.x, y0 + (kick ? (portrait ? 80 : 70) : 0) + head.size * 0.9 + i * head.lineHeight, { size: head.size, weight: 400, family: 'heavy', color: INK, tracking: -head.size * 0.01 }));
+          head.lines.forEach((ln, i) => text(g, ln, safe.x, y0 + (kick ? kickH + 26 : 0) + head.size * 0.9 + i * head.lineHeight, { size: head.size, weight: 400, family: 'heavy', color: INK, tracking: -head.size * 0.01 }));
           g.restore();
         }
         lib.grain(g, W, H, t, 0.05);

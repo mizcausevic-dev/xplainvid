@@ -51,8 +51,11 @@ export default {
     const SEA = '#0b3138', SEA2 = '#071e23', LAND = '#1c2a24', CONT = '#2b6f73', TXT = '#e6f4f1', RED = '#ff4d4d', A = p.accent;
 
     // ---------- local map frame: u along the channel, v across ----------
+    // Layouts: landscape (map left, stat panel in a right column), portrait (map rotated, panel at the bottom)
+    // and square (map across the frame, a wide three-column panel at the bottom).
+    const square = !portrait && W / H < 1.4;
     const LU = portrait ? H * 2.3 : W * 1.7, LV = portrait ? W * 1.5 : H * 1.5;
-    const scr = portrait ? { cx: W / 2, cy: H * 0.32 } : { cx: W * 0.355, cy: H * 0.56 };
+    const scr = portrait ? { cx: W / 2, cy: H * 0.32 } : square ? { cx: W / 2, cy: H * 0.45 } : { cx: W * 0.355, cy: H * 0.56 };
     const halfGap = (u) => 74 + 250 * lib.smoothstep(110, 680, Math.abs(u));
     const centre = (u) => 26 * Math.tanh(u / 280);
     const amp = (u) => 16 + 0.6 * (halfGap(u) - 74);
@@ -178,10 +181,20 @@ export default {
     const meas = makeCanvas(8, 8).getContext('2d');
     const panel = portrait
       ? { x: mx, y: safe.y + safe.h - 560, w: W - mx * 2, h: 560 }
-      : { x: W - mx - 520, y: safe.y, w: 520, h: safe.h };
-    const titleW = portrait ? W - mx * 2 : panel.x - mx - 70;
-    const title = balancedParagraph(lib, meas, p.title, titleW, portrait ? 200 : 170, portrait ? 74 : 70, 28, 700, 'grotesk', 1.08, 3);
-    const gauge = portrait ? { x: panel.x + 160, y: panel.y + 170, r: 116 } : { x: panel.x + panel.w / 2, y: panel.y + 210, r: 150 };
+      : square ? { x: mx, y: safe.y + safe.h - 290, w: W - mx * 2, h: 290 }
+        : { x: W - mx - 520, y: safe.y, w: 520, h: safe.h };
+    const titleW = portrait || square ? W - mx * 2 : panel.x - mx - 70;
+    const title = balancedParagraph(lib, meas, p.title, titleW, portrait ? 200 : square ? 160 : 170, portrait ? 74 : 70, 28, 700, 'grotesk', 1.08, 3);
+    const titleBottom = safe.y + title.lines.length * title.lineHeight;
+    meas.font = font(700, title.size, 'grotesk');
+    const titleRect = { x: mx - 10, y: safe.y - 10, w: Math.max(0, ...title.lines.map((l) => meas.measureText(l).width)) + 20, h: titleBottom - safe.y + 24 };
+    if (square) scr.cy = (titleBottom + panel.y) / 2 + 10; // channel centred in the band between title and panel
+    const gauge = portrait ? { x: panel.x + 160, y: panel.y + 170, r: 116 } : square ? { x: panel.x + 150, y: panel.y + 150, r: 108 } : { x: panel.x + panel.w / 2, y: panel.y + 210, r: 150 };
+    // square panel columns: gauge | caption + ships row | cost block
+    const sqCol = square ? { capX: panel.x + 296, capW: 300, costX: panel.x + 626, costW: panel.w - 626 - 30 } : null;
+    // gauge caption, fitted once (balanced, no lonely last word)
+    const capWidth = portrait ? panel.x + panel.w - (gauge.x + gauge.r + 44) - 30 : square ? sqCol.capW : panel.w - 80;
+    const capFit = p.shareLabel ? balancedParagraph(lib, meas, p.shareLabel, capWidth, 90, portrait ? 34 : 32, 18, 600, 'sans', 1.2, 2) : null;
     const cur = String(p.currency ?? '').trim().slice(0, 4);
     const money = (v) => {
       const a = Math.abs(v);
@@ -189,6 +202,93 @@ export default {
       return cur + Math.round(v).toLocaleString('en-US');
     };
     const DAYS_PER_SEC = 1.1, COST0 = TB + 0.7;
+
+    // ---------- shore labels ----------
+    // Each label sits on its own shore, clear of the title and the panel. Whether it needs nudging below the
+    // title, and whether it fits at all, is decided once over the whole camera range so it never pops.
+    const labSize = portrait ? 30 : 28;
+    const hits = (r, q) => r.x < q.x + q.w && r.x + r.w > q.x && r.y < q.y + q.h && r.y + r.h > q.y;
+    // rects of the strait call-out and (portrait) the alert badge, so the shore labels can keep clear of them
+    const straitU = portrait ? 170 : -150;
+    meas.font = font(700, 34, 'grotesk');
+    const straitTw = p.strait ? Math.min(meas.measureText(p.strait).width + 36, W * 0.4) : 0;
+    const straitRect = (c) => {
+      if (!p.strait) return { x: -1e4, y: -1e4, w: 0, h: 0 };
+      const [x, y] = toScreen(straitU, centre(straitU), c);
+      const sx = portrait ? x + 150 : x, sy = portrait ? y : y - 110;
+      return { x: (portrait ? sx : sx - straitTw / 2) - 8, y: sy - 34, w: straitTw + 16, h: 68 };
+    };
+    // alert badge geometry, shared by the draw code and the label placement
+    const badgeFs = 40;
+    meas.font = font(800, badgeFs, 'grotesk'); if ('letterSpacing' in meas) meas.letterSpacing = '4px';
+    const badgeTw = p.alert ? Math.min(meas.measureText(String(p.alert).toUpperCase()).width + 70, W * 0.8) : 0;
+    if ('letterSpacing' in meas) meas.letterSpacing = '0px';
+    const badgeRight = portrait || square ? W - mx : panel.x - 30, badgeW = Math.min(badgeTw, badgeRight - mx);
+    const badgeAt = (c) => {
+      const [bx, by] = toScreen(blockU, centre(blockU), c);
+      const ax = clamp(portrait ? W / 2 : bx, mx + badgeW / 2, badgeRight - badgeW / 2);
+      const ay = portrait ? titleBottom + 80 : square ? Math.min(by + 150, panel.y - badgeFs * 0.9 - 18) : by + 210;
+      return { ax, ay, rect: { x: ax - badgeW / 2 - 8, y: ay - badgeFs * 0.9 - 8, w: badgeW + 16, h: badgeFs * 1.8 + 16 } };
+    };
+    const zs = [0, 2, 4, 6, 7.5, 9, 10.5, 12, 13.5].map((t) => ({ ...cam(t), sx: 0, sy: 0 }));
+    const toLocal = (x, y, c) => (portrait ? [(y - scr.cy) / c.z, -(x - scr.cx) / c.z] : [(x - scr.cx) / c.z, (y - scr.cy) / c.z]);
+    const shoreLabels = [[p.north, -1], [p.south, 1]].map(([str, side]) => {
+      const s = String(str || '').toUpperCase(), maxW = portrait ? W * 0.4 : W * 0.3;
+      meas.font = font(700, labSize, 'mono');
+      const hw = Math.min(meas.measureText(s).width + s.length * 8, maxW) / 2;
+      const xMax = (portrait || square ? W - mx : panel.x - 30) - hw;
+      // anchor u along the channel; 'band' mode centres the label between the obstacle and its coast
+      const place = (c, u, v, band, nudge) => {
+        let [x, y] = toScreen(u, v ?? 0, c);
+        x = clamp(x, mx + hw, xMax);
+        if (band && portrait) { // channel runs down the frame: centre between the coast and the frame edge
+          const [cxs] = toScreen(u, side < 0 ? coastN(u) : coastS(u), c);
+          x = clamp(side < 0 ? (cxs + W - mx) / 2 : (mx + cxs) / 2, mx + hw, xMax);
+          y += labSize * 0.35;
+        } else if (band) {
+          const [lu] = toLocal(x, 0, c), [, cy] = toScreen(lu, side < 0 ? coastN(lu) : coastS(lu), c);
+          const overT = x + hw > titleRect.x && x - hw < titleRect.x + titleRect.w;
+          const overP = x + hw > panel.x && x - hw < panel.x + panel.w;
+          const top = side < 0 ? (overT ? titleRect.y + titleRect.h : safe.y) : cy;
+          const bot = side < 0 ? cy : (overP ? panel.y : safe.y + safe.h);
+          y = (top + bot) / 2 + labSize * 0.35;
+        }
+        if (nudge) y = Math.max(y, titleRect.y + titleRect.h + labSize + 6);
+        return { x, y, rect: { x: x - hw, y: y - labSize, w: hw * 2, h: labSize * 1.3 } };
+      };
+      // clearance of a placement over the whole camera range (-1 = collides or leaves its shore)
+      const clearance = (u, v, band, nudge, badge = true) => {
+        let m = Infinity;
+        for (const c of zs) {
+          const { rect: r } = place(c, u, v, band, nudge);
+          if (hits(r, titleRect) || hits(r, panel) || hits(r, straitRect(c)) || (badge && p.alert && hits(r, badgeAt(c).rect)) || r.y < 0 || r.y + r.h > H) return -1;
+          for (const [px, py] of [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h], [r.x + r.w / 2, side < 0 ? r.y + r.h : r.y]]) {
+            const [lu, lv] = toLocal(px, py, c), d = side < 0 ? coastN(lu) - lv : lv - coastS(lu);
+            if (d < 12) return -1;
+            m = Math.min(m, d);
+          }
+        }
+        return m;
+      };
+      let best = null;
+      if (s) {
+        // the designed spot first (nudged below the title if it would touch it), then a search along the shore
+        const [u0, v0] = portrait ? [300, side * (halfGap(300) + 120)] : [side * -420, side * (halfGap(420) + 150)];
+        if (!square) {
+          const nudge = zs.some((c) => hits(place(c, u0, v0, false, false).rect, titleRect));
+          if (clearance(u0, v0, false, nudge) > 0) best = { u: u0, v: v0, band: false, nudge };
+        }
+        if (!best) {
+          let bs = 0;
+          for (let u = -660; u <= 660; u += 30) { const d = clearance(u, 0, true, false); if (d > bs + 1e-6) { bs = d; best = { u, v: 0, band: true, nudge: false }; } }
+        }
+        if (!best && !portrait) { // only room where the alert badge lands: show it until the blockage, then clear out
+          let bs = 0;
+          for (let u = -660; u <= 660; u += 30) { const d = clearance(u, 0, true, false, false); if (d > bs + 1e-6) { bs = d; best = { u, v: 0, band: true, nudge: false, yield: true }; } }
+        }
+      }
+      return { s, maxW, ok: !!best, yieldToBadge: !!best?.yield, at: (c) => place(c, best.u, best.v, best.band, best.nudge) };
+    });
 
     // ship glyph
     const drawShip = (g, x, y, ang, s, color, glow) => {
@@ -257,18 +357,13 @@ export default {
 
         // map labels
         const lab = seg(t, 1.4, 2.0, ease.outCubic);
-        const labSize = portrait ? 30 : 28;
-        const shoreLabel = (str, u, v) => {
-          if (!str) return;
-          let [x, y] = toScreen(u, v, c);
-          g.save(); g.font = font(700, labSize, 'mono'); const hw = Math.min(g.measureText(String(str).toUpperCase()).width + String(str).length * 8, portrait ? W * 0.4 : W * 0.3) / 2; g.restore();
-          x = clamp(x, mx + hw, (portrait ? W - mx : panel.x - 30) - hw);
-          text(g, String(str).toUpperCase(), x, y, { size: labSize, weight: 700, family: 'mono', color: rgba('#cfe9e3', 0.7), align: 'center', tracking: 8, alpha: lab, maxW: portrait ? W * 0.4 : W * 0.3 });
-        };
-        if (portrait) { shoreLabel(p.north, 300, -halfGap(300) - 120); shoreLabel(p.south, 300, halfGap(300) + 120); }
-        else { shoreLabel(p.north, 420, -halfGap(420) - 150); shoreLabel(p.south, -420, halfGap(-420) + 150); }
+        for (const sl of shoreLabels) {
+          if (!sl.ok) continue;
+          const q = sl.at(c);
+          text(g, sl.s, q.x, q.y, { size: labSize, weight: 700, family: 'mono', color: rgba('#cfe9e3', 0.7), align: 'center', tracking: 8, alpha: lab * (sl.yieldToBadge ? 1 - seg(t, TB - 0.7, TB - 0.1) : 1), maxW: sl.maxW });
+        }
         if (p.strait) {
-          const [x, y] = toScreen(portrait ? 170 : -150, centre(portrait ? 170 : -150), c);
+          const [x, y] = toScreen(straitU, centre(straitU), c);
           const sx = portrait ? x + 150 : x, sy = portrait ? y : y - 110;
           const k = seg(t, 1.6, 2.2, ease.outBack);
           g.save(); g.globalAlpha = clamp(k); g.font = font(700, 34, 'grotesk');
@@ -283,24 +378,22 @@ export default {
 
         // alert banner
         if (blockK > 0 && p.alert) {
-          const [bx, by] = toScreen(blockU, centre(blockU), c);
-          const fs = portrait ? 40 : 40, flash = (Math.floor((t - TB) * 3) % 2 === 0 || t > TB + 2) ? 1 : 0.55;
-          g.save(); g.font = font(800, fs, 'grotesk'); if ('letterSpacing' in g) g.letterSpacing = '4px';
-          const tw = Math.min(g.measureText(p.alert.toUpperCase()).width + 70, W * 0.8); g.restore();
-          const ax = clamp(portrait ? W / 2 : bx, tw / 2 + 20, (portrait ? W : panel.x - 30) - tw / 2), ay = portrait ? safe.y + title.lines.length * title.lineHeight + 80 : by + 210;
+          const fs = badgeFs, flash = (Math.floor((t - TB) * 3) % 2 === 0 || t > TB + 2) ? 1 : 0.55;
+          // the whole badge stays inside the safe area and clear of the panel (its width shrinks to the room left)
+          const { ax, ay } = badgeAt(c), bw = badgeW;
           g.save(); g.globalAlpha = blockK * flash; g.translate(ax, ay); g.scale(lerp(1.3, 1, blockK), lerp(1.3, 1, blockK));
-          fillRoundRect(g, -tw / 2, -fs * 0.9, tw, fs * 1.8, 8, RED);
-          g.save(); lib.roundRect(g, -tw / 2, -fs * 0.9, tw, fs * 1.8, 8); g.clip();
-          g.fillStyle = 'rgba(0,0,0,0.18)'; for (let x = -tw / 2 - 60; x < tw / 2; x += 28) { g.beginPath(); g.moveTo(x, fs); g.lineTo(x + 14, fs); g.lineTo(x + 54, -fs); g.lineTo(x + 40, -fs); g.closePath(); g.fill(); }
+          fillRoundRect(g, -bw / 2, -fs * 0.9, bw, fs * 1.8, 8, RED);
+          g.save(); lib.roundRect(g, -bw / 2, -fs * 0.9, bw, fs * 1.8, 8); g.clip();
+          g.fillStyle = 'rgba(0,0,0,0.18)'; for (let x = -bw / 2 - 60; x < bw / 2; x += 28) { g.beginPath(); g.moveTo(x, fs); g.lineTo(x + 14, fs); g.lineTo(x + 54, -fs); g.lineTo(x + 40, -fs); g.closePath(); g.fill(); }
           g.restore();
           g.restore();
-          text(g, String(p.alert).toUpperCase(), ax, ay + 2, { size: fs, weight: 800, family: 'grotesk', color: '#ffffff', align: 'center', baseline: 'middle', tracking: 4, alpha: blockK * flash, maxW: tw - 50 });
+          text(g, String(p.alert).toUpperCase(), ax, ay + 2, { size: fs, weight: 800, family: 'grotesk', color: '#ffffff', align: 'center', baseline: 'middle', tracking: 4, alpha: blockK * flash, maxW: bw - 50 });
         }
 
         // title
-        const fadeTop = g.createLinearGradient(0, 0, 0, safe.y + title.lines.length * title.lineHeight + 120);
+        const fadeTop = g.createLinearGradient(0, 0, 0, titleBottom + 120);
         fadeTop.addColorStop(0, rgba(SEA2, 0.85)); fadeTop.addColorStop(1, rgba(SEA2, 0));
-        g.fillStyle = fadeTop; g.fillRect(0, 0, portrait ? W : panel.x, safe.y + title.lines.length * title.lineHeight + 120);
+        g.fillStyle = fadeTop; g.fillRect(0, 0, portrait || square ? W : panel.x, titleBottom + 120);
         title.lines.forEach((ln, i) => {
           const k = seg(t, 0.1 + i * 0.12, 0.7 + i * 0.12, ease.outExpo);
           text(g, ln, mx, safe.y + (i + 0.84) * title.lineHeight + (1 - k) * 26, { size: title.size, weight: 700, family: 'grotesk', color: TXT, alpha: k, maxW: titleW, shadow: { color: 'rgba(0,0,0,.6)', blur: 18, y: 3 } });
@@ -310,9 +403,9 @@ export default {
         const pk = seg(t, 0.6, 1.4, ease.outCubic);
         if (pk > 0) {
           const ckP = seg(t, COST0 - 0.3, COST0 + 0.4, ease.inOutCubic);
-          const h0 = portrait ? 312 : gauge.y - panel.y + gauge.r + 280;
+          const h0 = portrait ? 312 : square ? panel.h : gauge.y - panel.y + gauge.r + 280;
           const P = { ...panel, h: lerp(h0, panel.h, ckP) };
-          g.save(); g.globalAlpha = pk; g.translate(portrait ? 0 : (1 - pk) * 40, portrait ? (1 - pk) * 40 : 0);
+          g.save(); g.globalAlpha = pk; g.translate(portrait || square ? 0 : (1 - pk) * 40, portrait || square ? (1 - pk) * 40 : 0);
           g.save(); g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 40;
           fillRoundRect(g, P.x, P.y, P.w, P.h, 22, rgba('#04161a', 0.86)); g.restore();
           fillRoundRect(g, P.x, P.y, P.w, P.h, 22, null, rgba(mixColor('#8fe6dc', RED, blockK), 0.25 + 0.25 * blockK), 2);
@@ -332,18 +425,19 @@ export default {
           const pct = `${Math.round((p.share || 0) * gk)}%`;
           text(g, pct, G.x, G.y + G.r * 0.62, { size: G.r * 0.52, weight: 700, family: 'grotesk', color: TXT, align: 'center', baseline: 'middle' });
           // captions
-          const capX = portrait ? G.x + G.r + 44 : P.x + 40, capW = portrait ? P.x + P.w - capX - 30 : P.w - 80;
-          let cy = portrait ? P.y + 92 : G.y + G.r + 30;
-          if (p.shareLabel) {
-            const cs = fitParagraph(g, p.shareLabel, capW, 90, portrait ? 34 : 32, 18, 600, 'sans', 1.2, 2);
-            cs.lines.forEach((ln, i) => text(g, ln, portrait ? capX : P.x + P.w / 2, cy + (i + 0.85) * cs.lineHeight, { size: cs.size, weight: 600, color: rgba(TXT, 0.85), align: portrait ? 'left' : 'center', alpha: seg(t, 2.4, 3.0), maxW: capW }));
+          const side = portrait || square; // caption sits beside the gauge
+          const capX = square ? sqCol.capX : portrait ? G.x + G.r + 44 : P.x + 40, capW = square ? sqCol.capW : portrait ? P.x + P.w - capX - 30 : P.w - 80;
+          let cy = square ? P.y + 44 : portrait ? P.y + 92 : G.y + G.r + 30;
+          if (capFit) {
+            const cs = capFit;
+            cs.lines.forEach((ln, i) => text(g, ln, side ? capX : P.x + P.w / 2, cy + (i + 0.85) * cs.lineHeight, { size: cs.size, weight: 600, color: rgba(TXT, 0.85), align: side ? 'left' : 'center', alpha: seg(t, 2.4, 3.0), maxW: capW }));
             cy += cs.lines.length * cs.lineHeight + 26;
           }
           // ships per day row
           const sk = seg(t, 4.0, 4.6, ease.outCubic);
           if (sk > 0) {
             g.save(); g.globalAlpha *= sk;
-            const rowX = portrait ? capX : P.x + 40, rowW = capW;
+            const rowX = side ? capX : P.x + 40, rowW = capW;
             g.fillStyle = rgba('#ffffff', 0.06); fillRoundRect(g, rowX, cy, rowW, 76, 14, rgba('#ffffff', 0.06));
             drawShip(g, rowX + 46, cy + 38, 0, 1.4, A, 0.6);
             const n = Math.round((p.ships || 0) * seg(t, 4.0, 5.2, ease.outCubic)).toLocaleString('en-US');
@@ -355,15 +449,23 @@ export default {
           // cost block
           const ck = seg(t, COST0, COST0 + 0.6, ease.outCubic);
           if (ck > 0) {
-            const bx = portrait ? P.x + 40 : P.x + 40, bw = P.w - 80, by = portrait ? P.y + 330 : Math.max(cy, P.y + P.h - 250);
+            const bx = square ? sqCol.costX : P.x + 40, bw = square ? sqCol.costW : P.w - 80;
+            const by = square ? P.y + 40 : portrait ? P.y + 330 : Math.max(cy, P.y + P.h - 250);
             g.save(); g.globalAlpha *= ck;
-            g.fillStyle = rgba(RED, 0.9); g.fillRect(bx, by, 6, portrait ? 150 : 200);
+            g.fillStyle = rgba(RED, 0.9); g.fillRect(bx, by, 6, portrait ? 150 : square ? 210 : 200);
             const days = Math.max(0, (t - COST0) * DAYS_PER_SEC);
-            text(g, String(p.costLabel || '').toUpperCase(), bx + 26, by + 30, { size: portrait ? 26 : 24, weight: 700, family: 'mono', color: rgba('#ffb0a8', 0.95), tracking: 3, maxW: bw - 200 });
-            text(g, `DAY ${Math.max(1, Math.ceil(days))}`, bx + bw, by + 30, { size: portrait ? 26 : 24, weight: 700, family: 'mono', color: RED, align: 'right' });
+            const ls = portrait ? 26 : 24, dayStr = `DAY ${Math.max(1, Math.ceil(days))}`;
+            const vs = fitText(g, money((p.dailyCost || 0) * 9.9), bw - 30, portrait ? 104 : square ? 96 : 120, 30, 700, 'grotesk');
             const val = money((p.dailyCost || 0) * days);
-            const vs = fitText(g, money((p.dailyCost || 0) * 9.9), bw - 30, portrait ? 104 : 120, 30, 700, 'grotesk');
-            text(g, val, bx + 26, by + 46 + vs * 0.9, { size: vs, weight: 700, family: 'grotesk', color: '#ffffff', shadow: { color: rgba(RED, 0.6), blur: 30, y: 0 } });
+            if (square) { // narrow column: caption, value, then the day counter on its own line
+              text(g, String(p.costLabel || '').toUpperCase(), bx + 26, by + 30, { size: ls, weight: 700, family: 'mono', color: rgba('#ffb0a8', 0.95), tracking: 3, maxW: bw - 26 });
+              text(g, val, bx + 26, by + 46 + vs * 0.9, { size: vs, weight: 700, family: 'grotesk', color: '#ffffff', shadow: { color: rgba(RED, 0.6), blur: 30, y: 0 } });
+              text(g, dayStr, bx + 26, by + 46 + vs * 0.9 + 52, { size: ls, weight: 700, family: 'mono', color: RED, tracking: 2 });
+            } else {
+              text(g, String(p.costLabel || '').toUpperCase(), bx + 26, by + 30, { size: ls, weight: 700, family: 'mono', color: rgba('#ffb0a8', 0.95), tracking: 3, maxW: bw - 200 });
+              text(g, dayStr, bx + bw, by + 30, { size: ls, weight: 700, family: 'mono', color: RED, align: 'right' });
+              text(g, val, bx + 26, by + 46 + vs * 0.9, { size: vs, weight: 700, family: 'grotesk', color: '#ffffff', shadow: { color: rgba(RED, 0.6), blur: 30, y: 0 } });
+            }
             g.restore();
           }
           g.restore();

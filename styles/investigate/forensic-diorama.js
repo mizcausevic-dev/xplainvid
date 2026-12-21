@@ -248,16 +248,19 @@ export default {
       return [lerp(v[0], 0, k), v[1], lerp(v[2], -0.3, k)];
     };
 
-    // camera keys (orbit in the open quadrant)
+    // square frames get a stacked end shot (room on top, summary below) like portrait
+    const sq = !portrait && W / H < 1.3;
+    // camera keys (orbit in the open quadrant). The end shot frames the room below the title band.
+    const END_W = { r: 1.5, off: 3.1, y: 1.2 }, END_SQ = { r: 2.3, off: 0, y: -2.0 };
     const cam = (t) => {
       const r0 = portrait ? 15.5 : 12.8;
       const orbit = lerp(0.12, 0.72, seg(t, 0, 14, ease.inOutSine));
       const push = seg(t, 0, 2.4, ease.outCubic);
       const rise = seg(t, tF - 0.2, tF + 1.6, ease.inOutCubic);
-      const r = lerp(r0 * 0.7, r0, push) * lerp(1, portrait ? 1.12 : 1.15, rise);
+      const r = lerp(r0 * 0.7, r0, push) * lerp(1, portrait ? 1.12 : sq ? END_SQ.r : END_W.r, rise);
       const h = lerp(lerp(4.2, 6.0, push), 9.5, rise);
-      const off = (portrait ? 0 : 3.1) * rise;
-      const tgt = [lerp(0.2, 0, rise) + Math.cos(orbit) * off, lerp(0.6, portrait ? -1.25 : 0.1, rise), lerp(-0.4, 0.3, rise) - Math.sin(orbit) * off];
+      const off = (portrait ? 0 : sq ? END_SQ.off : END_W.off) * rise;
+      const tgt = [lerp(0.2, 0, rise) + Math.cos(orbit) * off, lerp(0.6, portrait ? -1.25 : sq ? END_SQ.y : END_W.y, rise), lerp(-0.4, 0.3, rise) - Math.sin(orbit) * off];
       camera.position.set(tgt[0] + Math.sin(orbit) * r, tgt[1] + h, tgt[2] + Math.cos(orbit) * r);
       camera.lookAt(tgt[0], tgt[1], tgt[2]);
     };
@@ -350,21 +353,23 @@ export default {
         });
         // final: legend + conclusion
         if (fin > 0) {
-          const lw = portrait ? S.w : 640;
-          const lx = portrait ? S.x : S.x + S.w - lw;
-          const rowH = portrait ? 70 : 70, fs1 = portrait ? 38 : 36;
-          const legendH = n * rowH;
+          const lw = portrait || sq ? S.w : 640;
+          const lx = portrait || sq ? S.x : S.x + S.w - lw;
+          const cols = sq && n > 2 ? 2 : 1, perCol = Math.ceil(n / cols), gap = 12, colW = (lw - gap * (cols - 1)) / cols;
+          const rowH = sq ? 58 : 70, fs1 = portrait ? 38 : sq ? 28 : 36;
+          const legendH = perCol * rowH;
           const hasC = String(p.conclusion || '').trim().length > 0;
-          const concH = hasC ? (portrait ? 230 : 220) : 0;
+          const concH = hasC ? (portrait ? 230 : sq ? 150 : 220) : 0;
           const top = portrait ? S.y + S.h - concH - legendH - 30 : S.y + S.h - concH - legendH - 36;
           marks.forEach((m, i) => {
             const k = seg(t, tF + 0.1 + i * 0.08, tF + 0.5 + i * 0.08, ease.outCubic);
             if (k <= 0) return;
-            const y = top + i * rowH;
+            const col = Math.floor(i / perCol), x = lx + col * (colW + gap), y = top + (i % perCol) * rowH;
             g.save(); g.globalAlpha = k; g.translate((1 - k) * 30, 0);
-            lib.fillRoundRect(g, lx, y, lw, rowH - 10, 10, 'rgba(10,11,13,0.78)');
-            badge(g, lx + 38, y + (rowH - 10) / 2, 21, i + 1);
-            text(g, m, lx + 78, y + (rowH - 10) / 2 + 1, { size: fs1, weight: 700, color: '#efece4', baseline: 'middle', maxW: lw - 96 });
+            lib.fillRoundRect(g, x, y, colW, rowH - 10, 10, 'rgba(10,11,13,0.78)');
+            const br = sq ? 17 : 21;
+            badge(g, x + br + 17, y + (rowH - 10) / 2, br, i + 1);
+            text(g, m, x + br * 2 + 36, y + (rowH - 10) / 2 + 1, { size: fs1, weight: 700, color: '#efece4', baseline: 'middle', maxW: colW - br * 2 - 54 });
             g.restore();
           });
           const ck = seg(t, tF + 0.5, tF + 1.1, ease.outExpo);
@@ -372,7 +377,7 @@ export default {
             const cy = top + legendH + 6;
             g.save(); g.globalAlpha = ck; g.translate(0, (1 - ck) * 24);
             lib.fillRoundRect(g, lx, cy, lw, concH, 16, A);
-            const fp = lib.fitParagraph(g, p.conclusion, lw - 64, concH - 44, portrait ? 70 : 62, 22, 900, 'sans', 1.05, 3);
+            const fp = lib.fitParagraph(g, p.conclusion, lw - 64, concH - 44, portrait ? 70 : sq ? 54 : 62, 22, 900, 'sans', 1.05, 3);
             const th = fp.lines.length * fp.lineHeight;
             fp.lines.forEach((ln, li) => text(g, ln, lx + 32, cy + (concH - th) / 2 + fp.size * 0.86 + li * fp.lineHeight + (fp.lineHeight - fp.size) / 2, { size: fp.size, weight: 900, color: '#111111', maxW: lw - 64, tracking: -fp.size * 0.01 }));
             g.restore();

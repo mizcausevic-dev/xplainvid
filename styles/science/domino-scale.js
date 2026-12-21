@@ -1,6 +1,8 @@
 // Domino Scale: a chain of dominoes where each one is 1.5x taller than the last. A wide reveal shows the
 // whole chain, the camera dives to the tiny first tile, then tracks the toppling wave as it grows. Every fall
 // is analytic (per-domino angle from t, no physics state). A HUD counts the size multiplier.
+import { balanceWords } from './_shared.js';
+
 export default {
   id: 'domino-scale',
   title: 'Domino Scale',
@@ -109,12 +111,13 @@ export default {
     const lerpD = (f, key) => { const i = Math.min(N - 1, Math.floor(f)), j = Math.min(N - 1, i + 1), k = f - i; return lerp(D[i][key], D[j][key], k); };
 
     // ---------- camera ----------
+    const sq = !portrait && W / H < 1.2;   // 1:1 frames the finale like portrait so the number sits below the fallen tile
     const wideH = D[N - 1].h, wideMid = chainEnd * 0.55;
     const wide = portrait
       ? { pos: new THREE.Vector3(wideMid + wideH * 0.4, wideH * 1.5, wideH * 3.6), look: new THREE.Vector3(wideMid + wideH * 0.2, wideH * 0.3, 0) }
       : { pos: new THREE.Vector3(wideMid - wideH * 0.3, wideH * 0.95, wideH * 2.7), look: new THREE.Vector3(wideMid + wideH * 0.25, wideH * 0.28, 0) };
     const span = chainEnd + wideH;
-    const endWide = portrait
+    const endWide = portrait || sq
       ? { pos: new THREE.Vector3(span + wideH * 0.7, wideH * 2.6, wideH * 2.4), look: new THREE.Vector3(span * 0.62, -wideH * 0.8, 0) }
       : { pos: new THREE.Vector3(span + wideH * 1.1, wideH * 1.6, wideH * 2.3), look: new THREE.Vector3(span * 0.5, -wideH * 0.12, -wideH * 0.35) };
     const cp = new THREE.Vector3(), cl = new THREE.Vector3(), tp = new THREE.Vector3(), tl = new THREE.Vector3();
@@ -142,6 +145,10 @@ export default {
     // ---------- overlay ----------
     const mg = lib.makeCanvas(8, 8).getContext('2d');
     const head = fitParagraph(mg, p.title, portrait ? safe.w : W * 0.5, portrait ? 240 : 190, portrait ? 104 : 96, 28, 900, 'sans', 1.0, 2);
+    // re-wrap at the narrowest width that keeps the line count, so no word is left alone on the last line
+    if (head.lines.length > 1) { mg.font = lib.font(900, head.size, 'sans'); head.lines = balanceWords(lib, mg, head.lines, portrait ? safe.w : W * 0.5); }
+    mg.font = lib.font(900, head.size, 'sans'); const headW = Math.max(0, ...head.lines.map((ln) => mg.measureText(ln).width));
+    const PLATE = '#fbf6ee';
     const fin = fitParagraph(mg, p.finalLine, portrait ? safe.w : W * 0.5, portrait ? 130 : 100, portrait ? 44 : 38, 16, 600, 'sans', 1.2, 2);
     const fmtSize = (mm) => (mm >= 1000 ? `${(mm / 1000).toFixed(mm >= 10000 ? 0 : 2)} m` : mm >= 10 ? `${(mm / 10).toFixed(mm >= 100 ? 0 : 1)} cm` : `${mm.toFixed(1)} mm`);
     const mult = (i) => Math.pow(R, i);
@@ -158,6 +165,12 @@ export default {
         const f = focusAt(t), cur = Math.min(N - 1, Math.floor(f + 0.02)), fk = seg(t, endT + 0.3, endT + 1.2, ease.outCubic);
         // ---------- title ----------
         const tk = Math.max(seg(t, 0.05, 0.7, ease.outCubic) * (1 - seg(t, 1.9, 2.4)), fk);
+        // soft plate behind the title so it never sits directly on a domino face
+        if (tk > 0) {
+          const pw = headW + 56, ph = head.lines.length * head.lineHeight + 40;
+          g.save(); g.globalAlpha = tk * 0.82; g.shadowColor = 'rgba(90,42,24,.12)'; g.shadowBlur = 30;
+          lib.fillRoundRect(g, safe.x - 28, safe.y - 14, pw, ph, 22, PLATE); g.restore();
+        }
         head.lines.forEach((ln, i) => {
           const k = clamp(tk * 1.2 - i * 0.2);
           text(g, ln, safe.x, safe.y + head.size * 0.86 + i * head.lineHeight + (1 - k) * 20, { size: head.size, weight: 900, color: INK, tracking: -head.size * 0.035, alpha: k });
@@ -169,6 +182,15 @@ export default {
           const v = mult(Math.min(f, N - 1)), size = S0 * v;
           const x0 = safe.x, y0 = portrait ? H * 0.66 : safe.y + 24;
           g.save(); g.globalAlpha = hk;
+          {
+            // solid plate under the HUD: the 3D dominoes can pass behind it in any aspect
+            const ms0 = portrait ? 150 : 140;
+            g.font = lib.font(900, ms0, 'sans'); const nw = g.measureText(fmtMult(v)).width * 0.97;
+            g.font = lib.font(900, ms0 * 0.6, 'sans'); const xw = g.measureText('×').width;
+            const pw = Math.max(xw + 6 + nw, portrait ? 300 : 260, portrait ? 330 : 280) + 48, ph = ms0 * 1.2 + (portrait ? 58 : 50) + (portrait ? 60 : 54);
+            g.save(); g.shadowColor = 'rgba(90,42,24,.16)'; g.shadowBlur = 30; g.shadowOffsetY = 8;
+            lib.fillRoundRect(g, x0 - 24, y0 - (portrait ? 44 : 40), pw, ph, 22, rgba(PLATE, 0.94)); g.restore();
+          }
           text(g, `DOMINO ${String(cur + 1).padStart(2, '0')} / ${String(N).padStart(2, '0')}`, x0, y0, { size: portrait ? 30 : 24, weight: 700, family: 'mono', color: rgba(INK, 0.75), tracking: 3 });
           const ms = portrait ? 150 : 140;
           const w1 = text(g, '×', x0, y0 + ms * 0.95, { size: ms * 0.6, weight: 900, color: A });
@@ -196,7 +218,7 @@ export default {
         // ---------- finale ----------
         if (fk > 0) {
           const v = mult(N - 1), ms = portrait ? 220 : 210;
-          const y0 = portrait ? H * 0.58 : H * 0.62;
+          const y0 = portrait ? H * 0.58 : sq ? H * 0.64 : H * 0.62;
           g.save(); g.globalAlpha = fk; g.translate(0, (1 - fk) * 30);
           const vs = `×${fmtMult(v * seg(t, endT + 0.3, endT + 1.4, ease.outCubic) + 1 * (1 - seg(t, endT + 0.3, endT + 1.4)))}`;
           text(g, vs, safe.x, y0, { size: ms, weight: 900, color: INK, tracking: -ms * 0.045 });

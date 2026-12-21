@@ -9,7 +9,8 @@ const TILE_COLORS = ['#ff6b57', '#ffc531', '#2fd6a3', '#4cb4ff'];
 function timeline(p) {
   const secs = Math.round(Math.min(8, Math.max(3, Number(p.seconds) || 5)));
   const TS = 1.9, TE = TS + secs;
-  return { secs, TS, TE, LOCK: TE + 0.25, POP: TE + 0.8, FACT: TE + 1.5 };
+  // POSE: the ring glides to its result pose; FACT: the explanation fades in only once the ring has arrived.
+  return { secs, TS, TE, LOCK: TE + 0.25, POP: TE + 0.8, POSE: TE + 1.0, FACT: TE + 1.55 };
 }
 
 export default {
@@ -57,7 +58,8 @@ export default {
   setup({ W, H, portrait, p, lib, safe }) {
     const { ease, seg, clamp, lerp, text, font, rgba, grain, vignette, fitParagraph, fillRoundRect, shade, mixColor, fitText, countUp } = lib;
     const A = p.accent, GREEN = '#22c55e', RED = '#ff4d4d', CREAM = '#fffaf0', NAVY = '#0a1a7a', INK = '#0b1240';
-    const { secs, TS, TE, LOCK, POP, FACT } = timeline(p);
+    const { secs, TS, TE, LOCK, POP, POSE, FACT } = timeline(p);
+    const square = !portrait && W / H < 1.4;
     const opts = (p.options || []).slice(0, 4);
     if (!opts.length) opts.push('');
     const n = opts.length;
@@ -82,6 +84,21 @@ export default {
       // result pose: ring shrinks to the left, explanation sits beside it
       L.pose = { x: safe.x + r * 0.55, y: L.ring.y, s: 0.55 };
       L.fact = { x: safe.x + r * 1.25, y: L.ring.y - r, w: safe.w - r * 1.25, h: r * 2 };
+    } else if (square) {
+      // square: question beside a compact timer on top, a full-width 2x2 answer grid below, explanation under it
+      const r = 118, ringBox = r * 2.5;
+      L.chip = { x: safe.x, y: safe.y - 6 };
+      L.q = { x: safe.x, y: safe.y + 50, w: safe.w - ringBox - 30, h: 270 };
+      qFit = fitParagraph(mg, p.question, L.q.w, L.q.h, 72, 26, 700, 'grotesk', 1.12, 4);
+      const qH = Math.max(1, qFit.lines.length) * qFit.lineHeight;
+      L.ring = { x: safe.x + safe.w - ringBox / 2, y: L.q.y + r * 1.22, r };
+      const gy = Math.max(L.q.y + qH, L.ring.y + r * 1.25) + 64, gap = 24;
+      const cols = n > 2 ? 2 : n, rows = Math.ceil(n / cols);
+      const tw = (safe.w - gap * (cols - 1)) / cols, th = Math.min(150, (bottom - 120 - gy - gap * (rows - 1)) / rows);
+      L.tiles = opts.map((_, i) => ({ x: safe.x + (i % cols) * (tw + gap), y: gy + Math.floor(i / cols) * (th + gap), w: tw, h: th }));
+      const gb = gy + rows * th + (rows - 1) * gap + 40;
+      L.pose = { x: L.ring.x, y: L.ring.y, s: 0.82 };
+      L.fact = { x: safe.x, y: gb, w: safe.w, h: Math.max(60, bottom + 40 - gb) };
     } else {
       const leftW = W * 0.6;
       L.chip = { x: safe.x, y: safe.y - 6 };
@@ -100,8 +117,12 @@ export default {
     }
     qFit.lines = balanceLines(mg, p.question, qFit, L.q.w, 700, 'grotesk');
     const qWords = qFit.lines.map((ln) => ln.split(' '));
-    const tileText = opts.map((o, i) => fitText(mg, o, L.tiles[i].w - L.tiles[i].h * 1.35 - 30, Math.min(portrait ? 56 : 54, L.tiles[i].h * 0.38), 16, 800, 'sans'));
-    const factFit = fitParagraph(mg, p.fact, L.fact.w - 30, L.fact.h, portrait ? 42 : 46, 16, 600, 'sans', 1.3, 4);
+    // tile anatomy: letter badge sized from the tile height (capped so the label always keeps most of the width)
+    const badge = (r) => { const bs = Math.min(r.h * 0.66, r.w * 0.22), pad = Math.min(r.h * 0.17, r.w * 0.05); return { bs, bx: r.x + pad + bs / 2, lx: r.x + pad + bs + Math.min(r.h * 0.24, r.w * 0.06) }; };
+    const labelW = (r) => r.x + r.w - badge(r).lx - 24;
+    const tileText = opts.map((o, i) => fitText(mg, o, labelW(L.tiles[i]), Math.min(portrait ? 56 : 54, L.tiles[i].h * 0.38), 16, 800, 'sans'));
+    const factFit = fitParagraph(mg, p.fact, L.fact.w - 30, L.fact.h, portrait ? 42 : square ? 40 : 46, 16, 600, 'sans', 1.3, square ? 2 : 4);
+    factFit.lines = balanceLines(mg, p.fact, factFit, L.fact.w - 30, 600, 'sans');
 
     // ---- cached background ----
     const bgc = lib.makeCanvas(W, H);
@@ -135,13 +156,13 @@ export default {
       const shakeA = danger ? (1 - frac) * 10 : 0;
       const sx = Math.sin(t * 53) * shakeA, sy = Math.cos(t * 41) * shakeA * 0.6;
       // pulse rings each second
-      if (t >= TS && t < TE + 0.6 && t < FACT - 0.2) {
+      if (t >= TS && t < TE + 0.6 && t < POSE) {
         for (let k = 0; k < 2; k++) {
           const ph = (t - TS - k * 0.5) % 1; if (ph < 0) continue;
           lib.circle(g, x, y, r * (1.05 + ph * 0.9), null, rgba(danger ? RED : '#ffffff', (1 - ph) * 0.25), 4);
         }
       }
-      const pk = seg(t, FACT - 0.2, FACT + 0.4, ease.inOutCubic);
+      const pk = seg(t, POSE, POSE + 0.5, ease.inOutCubic);
       const px = lerp(x, L.pose.x, pk), py = lerp(y, L.pose.y, pk), ps = lerp(1, L.pose.s, pk);
       g.save(); g.translate(px + sx, py + sy); g.scale(inK * pulse * ps, inK * pulse * ps);
       // body
@@ -201,13 +222,13 @@ export default {
       g.save(); lib.roundRect(g, r.x, r.y, r.w, r.h, rad); g.clip();
       g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(r.x, r.y, r.w, r.h * 0.4); g.restore();
       // letter badge
-      const bs = r.h * 0.66, bx = r.x + r.h * 0.17 + bs / 2, by = r.y + r.h / 2;
+      const { bs, bx, lx } = badge(r), by = r.y + r.h / 2;
       lib.circle(g, bx, by + 3, bs / 2, 'rgba(0,0,0,0.12)');
       lib.circle(g, bx, by, bs / 2, win > 0 ? CREAM : fade > 0 ? '#9aa0bb' : TILE_COLORS[i]);
       if (win > 0.5) checkmark(g, bx, by + 2, bs * 0.7, seg(t, LOCK + 0.05, LOCK + 0.35), GREEN, bs * 0.12);
       else if (fade > 0.5) crossmark(g, bx, by, bs * 0.7, seg(t, LOCK + 0.1, LOCK + 0.4), CREAM, bs * 0.1);
       else text(g, LETTERS[i], bx, by + bs * 0.02, { size: bs * 0.56, family: 'grotesk', weight: 700, color: INK, align: 'center', baseline: 'middle' });
-      text(g, opts[i], r.x + r.h * 0.17 + bs + r.h * 0.28, r.y + r.h / 2 + 2, { size: tileText[i], family: 'sans', weight: 800, color: win > 0.5 ? CREAM : INK, baseline: 'middle', maxW: r.w - r.h * 1.35 - 30 });
+      text(g, opts[i], lx, r.y + r.h / 2 + 2, { size: tileText[i], family: 'sans', weight: 800, color: win > 0.5 ? CREAM : INK, baseline: 'middle', maxW: labelW(r) });
       g.restore();
     }
 
@@ -286,7 +307,8 @@ export default {
         const pk = seg(t, POP, POP + 0.4, ease.outBack);
         if (pk > 0 && t < POP + 1.4) {
           const tr = L.tiles[correct], fly = seg(t, POP + 0.5, POP + 1.3, ease.inCubic);
-          const x0 = tr.x + tr.w * (portrait ? 0.78 : 0.7), y0 = tr.y - 10;
+          // straddles the tile's top edge so the held chip never reaches up into the question text
+          const x0 = tr.x + tr.w * (portrait ? 0.78 : 0.7), y0 = tr.y + 22;
           const x1 = safe.x + safe.w - 80, y1 = L.chip.y;
           const x = lerp(x0, x1, fly), y = lerp(y0 - 40 * pk, y1, fly);
           const s = (portrait ? 64 : 56) * clamp(pk, 0, 1.2) * lerp(1, 0.5, fly);

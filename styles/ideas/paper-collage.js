@@ -2,7 +2,7 @@
 // ransom-note letters on scraps, a duotone halftone "photo" gets taped in, three torn notes with stamped
 // numbers slide in, a perforated postage stamp is cancelled, and a red thread ties it together.
 // All motion is stepped at 12 fps with a subtle per-frame "boil", like real stop-motion.
-import { stepTime, resample, arcPts } from './_shared.js';
+import { stepTime, resample, arcPts, fitBalanced } from './_shared.js';
 
 export default {
   id: 'paper-collage',
@@ -163,10 +163,17 @@ export default {
     }
 
     // notes
+    // Item text is sized from the strip (width AND height): a long item wraps onto 2 balanced lines instead of
+    // shrinking to an unreadable single line (square boards have narrow strips). All notes share one size.
+    const sq = !portrait && W < H * 1.4;
+    const noteH = portrait ? 118 : sq ? 108 : 100, noteTW = LT.noteW - noteH * 1.05 - 44;
+    const noteFits = items.map((it) => fitBalanced(mc, it || ' ', noteTW, noteH - 24, portrait ? 46 : 40, 14, 500, 'mono', 1.12, 2));
+    const noteFs = noteFits.length ? Math.min(...noteFits.map((f) => f.size)) : 40;
     const notes = items.map((it, i) => {
-      const [x, y] = LT.notes[i], w = LT.noteW, h = portrait ? 118 : 100;
+      const [x, y] = LT.notes[i], w = LT.noteW, h = noteH;
       const r = rng(500 + i);
-      return { x, y, w, h, rot: (i % 2 ? 1 : -1) * r.range(0.012, 0.03), it, pc: piece(rectPts(0, 0, w, h), i === 1 ? '#fbf6ea' : CREAM, 60 + i, 4), fs: fitText(mc, it || ' ', w - (portrait ? 170 : 150), portrait ? 46 : 40, 14, 500, 'mono') };
+      const lines = it ? fitBalanced(mc, it, noteTW, noteH - 24, noteFs, noteFs, 500, 'mono', 1.12, 2).lines : [];   // re-wrap at the shared size
+      return { x, y, w, h, rot: (i % 2 ? 1 : -1) * r.range(0.012, 0.03), it, pc: piece(rectPts(0, 0, w, h), i === 1 ? '#fbf6ea' : CREAM, 60 + i, 4), fs: noteFs, lines };
     });
 
     // label tape subtitle
@@ -245,8 +252,12 @@ export default {
             drawPiece(g, n.pc, { texture: 0.12 });
             // ruled line + typed text
             g.strokeStyle = rgba(A, 0.35); g.lineWidth = 2; g.beginPath(); g.moveTo(n.h * 1.05, 10); g.lineTo(n.h * 1.05, n.h - 10); g.stroke();
-            const typed = lib.typewriter(n.it, seg(tq, t0 + 0.35, t0 + 0.35 + Math.min(0.9, n.it.length * 0.03)));
-            text(g, typed, n.h * 1.05 + 24, n.h / 2 + n.fs * 0.36, { size: n.fs, weight: 500, family: 'mono', color: INKB, maxW: n.w - n.h * 1.05 - 44 });
+            const shown = lib.typewriter(n.it, seg(tq, t0 + 0.35, t0 + 0.35 + Math.min(0.9, n.it.length * 0.03))).length, lh = n.fs * 1.12;
+            let off = 0;
+            n.lines.forEach((ln, j) => {
+              const part = ln.slice(0, Math.max(0, shown - off)); off += ln.length + 1;
+              text(g, part, n.h * 1.05 + 24, n.h / 2 + (j - (n.lines.length - 1) / 2) * lh + n.fs * 0.36, { size: n.fs, weight: 500, family: 'mono', color: INKB, maxW: noteTW });
+            });
             numberStamp(g, n.h * 0.52, n.h / 2, i + 1, seg(tq, t0 + 0.5, t0 + 0.62), 900 + i);
             g.restore();
           });

@@ -1,6 +1,7 @@
 // Dark Math Canvas: a calm, dark mathematical animation. A coordinate plane unfolds from the origin,
 // f(x) plots itself, a tangent line sweeps along it while the slope it measures traces f'(x) below,
 // a faint slope field breathes underneath, and the equation transforms term by term into its derivative.
+import { fitBalanced } from './_shared.js';
 const FNS = {
   cubic: {
     f: (x) => x * x * x - 3 * x, d: (x) => 3 * x * x - 3, xr: [-2.6, 2.6], yr: [-6.5, 6.5], ty: 2, zeros: [-1, 1],
@@ -53,25 +54,27 @@ export default {
   sfx: () => [{ t: 0.1, id: 'swell' }, { t: 1.3, id: 'tick' }, { t: 3.8, id: 'click' }, { t: 8.7, id: 'whoosh' }, { t: 9.4, id: 'pop' }, { t: 11.2, id: 'ding' }],
 
   setup({ W, H, portrait, p, lib, safe }) {
-    const { ease, seg, clamp, lerp, text, font, fitParagraph, fitText, rgba, mixColor, radialGlow, grain, vignette, makeCanvas, FONTS } = lib;
+    const { ease, seg, clamp, lerp, text, font, fitText, rgba, mixColor, radialGlow, grain, vignette, makeCanvas, FONTS } = lib;
     const F = FNS[p.fn] || FNS.cubic;
     const C = p.curve, Y = p.accent, INK = '#e8eef7', MUT = '#7f8ea8', GRID = '#5b7aa8';
     const mc = makeCanvas(8, 8).getContext('2d');
 
     // ---------- layout ----------
-    const plot = portrait ? { x: 40, y: H * 0.225, w: W - 80, h: H * 0.38 } : { x: 60, y: 80, w: W * 0.585, h: H - 160 };
+    // Square: a narrower plot buys a wider text column (title on 2 lines, legible kicker and caption).
+    const sq = !portrait && W < H * 1.4;
+    const plot = portrait ? { x: 40, y: H * 0.225, w: W - 80, h: H * 0.41 } : sq ? { x: 50, y: 90, w: W * 0.5, h: H - 180 } : { x: 60, y: 80, w: W * 0.585, h: H - 160 };
     const sx = plot.w / (F.xr[1] - F.xr[0]), sy = plot.h / (F.yr[1] - F.yr[0]);
     const X = (x) => plot.x + (x - F.xr[0]) * sx, Yp = (y) => plot.y + plot.h - (y - F.yr[0]) * sy;
     const ox = X(0), oy = Yp(0);
-    const panelX = portrait ? safe.x : W * 0.655, panelW = portrait ? safe.w : W * 0.3;
+    const panelX = portrait ? safe.x : sq ? W * 0.575 : W * 0.655, panelW = portrait ? safe.w : sq ? W * 0.385 : W * 0.3;
 
     // text fits
     const kickY = portrait ? safe.y + 10 : H * 0.13;
-    const titleFit = fitParagraph(mc, p.title, panelW, portrait ? 190 : 230, portrait ? 84 : 80, 28, 700, 'sans', 1.06, 3);
+    const titleFit = fitBalanced(mc, p.title, panelW, portrait ? 190 : sq ? 160 : 230, portrait ? 84 : 80, 28, 700, 'sans', 1.06, sq ? 2 : 3);
     const titleTop = kickY + 30;
     const eqY = portrait ? plot.y + plot.h + 135 : H * 0.6;
-    const capTop = portrait ? eqY + 70 : eqY + 90;
-    const capFit = fitParagraph(mc, p.caption, panelW, portrait ? H * 0.835 - capTop : H * 0.9 - capTop, portrait ? 48 : 42, 20, 400, 'sans', 1.32, 5);
+    const capTop = portrait ? eqY + 66 : eqY + 90;
+    const capFit = fitBalanced(mc, p.caption, panelW, portrait ? H * 0.835 - capTop : H * 0.9 - capTop, portrait ? 48 : 42, 20, 400, 'sans', 1.32, 5);
 
     // ---------- curve samples ----------
     const NS = 420;
@@ -125,6 +128,36 @@ export default {
       const x = lerp(F.xr[0], F.xr[1], fromRight ? 0.85 : 0.15); return { x: X(x), y: clamp(Yp(fn(x)), plot.y + plot.h * 0.2, plot.y + plot.h * 0.8) };
     };
     const lblF = labelSpot(F.f, true), lblD = labelSpot(F.d, false);
+    // Curve labels: precomputed spots next to their own curve, fully inside the plot rect (never out over the
+    // text column) and clear of both curves, the y axis and each other. Falls back to the simple spot.
+    const LFS = portrait ? 38 : 34;
+    mc.font = font('italic 500', LFS, 'sans');
+    const placeLabel = (fn, str, fromRight, avoid) => {
+      const w = mc.measureText(str).width, h = LFS, pad = 8;
+      const clear = (r) => {
+        if (r.x0 < plot.x || r.x1 > plot.x + plot.w || r.y0 < plot.y || r.y1 > plot.y + plot.h) return false;
+        if (ox > r.x0 - pad && ox < r.x1 + pad) return false;
+        if (avoid && !(r.x1 + pad < avoid.x0 || r.x0 - pad > avoid.x1 || r.y1 + pad < avoid.y0 || r.y0 - pad > avoid.y1)) return false;
+        for (const pts of [fPts, dPts]) for (const [x, y] of pts) {
+          const dx = Math.max(r.x0 - x, 0, x - r.x1), dy = Math.max(r.y0 - y, 0, y - r.y1);
+          if (dx * dx + dy * dy < pad * pad) return false;
+        }
+        return true;
+      };
+      for (const yMax of [plot.y + plot.h * 0.5, plot.y + plot.h]) {
+        for (let i = 0; i <= 80; i++) {
+          const f = fromRight ? 0.96 - i * 0.011 : 0.04 + i * 0.011, xv = lerp(F.xr[0], F.xr[1], f), px = X(xv), py = Yp(fn(xv));
+          if (py > yMax) continue;
+          for (const side of fromRight ? [1, -1] : [-1, 1]) {
+            const x0 = side > 0 ? px + 18 : px - 18 - w, yb = py + h * 0.35;
+            const r = { x0, x1: x0 + w, y0: yb - h * 0.85, y1: yb + h * 0.25, yb };
+            if (clear(r)) return r;
+          }
+        }
+      }
+      return null;
+    };
+    const fxBox = placeLabel(F.f, 'f(x)', true, null), dxBox = placeLabel(F.d, 'f′(x)', false, fxBox);
     const upTo = (pts, x) => { const n = clamp(Math.round(((x - F.xr[0]) / (F.xr[1] - F.xr[0])) * NS), 0, NS); return pts.slice(0, n + 1); };
 
     function drawGrid(g, t) {
@@ -248,11 +281,14 @@ export default {
         g.restore();
       }
       // curve labels, placed where each curve sits comfortably inside the plot
+      // Labels: precomputed spots inside the plot, clear of both curves (see placeLabel).
       const lk = seg(t, 3.3, 3.8);
-      const lfs = portrait ? 38 : 34;
-      if (lk > 0) text(g, 'f(x)', lblF.x + 18, lblF.y + 40, { size: lfs, weight: 'italic 500', color: C, alpha: lk });
+      const lfs = LFS;
+      const fxL = fxBox ? fxBox.x0 : clamp(lblF.x + 18, plot.x, plot.x + plot.w - lfs * 2), fyL = fxBox ? fxBox.yb : lblF.y + 40;
+      const dxL = dxBox ? dxBox.x0 : clamp(lblD.x - 22 - lfs * 2.4, plot.x, plot.x + plot.w - lfs * 2.4), dyL = dxBox ? dxBox.yb : lblD.y;
+      if (lk > 0) text(g, 'f(x)', fxL, fyL, { size: lfs, weight: 'italic 500', color: C, alpha: lk });
       const dk = seg(t, tS1 + 0.2, tS1 + 0.7);
-      if (dk > 0) text(g, 'f′(x)', lblD.x - 22, lblD.y, { size: lfs, weight: 'italic 500', color: Y, alpha: dk, align: 'right' });
+      if (dk > 0) text(g, 'f′(x)', dxL, dyL, { size: lfs, weight: 'italic 500', color: Y, alpha: dk });
     }
 
     function drawInsight(g, t) {
@@ -322,8 +358,9 @@ export default {
 
         // panel scrim so text stays legible over the grid
         if (!portrait) {
-          const sc = g.createLinearGradient(W * 0.6, 0, W * 0.72, 0); sc.addColorStop(0, 'rgba(5,7,13,0)'); sc.addColorStop(1, 'rgba(5,7,13,0.82)');
-          g.fillStyle = sc; g.fillRect(W * 0.6, 0, W * 0.4, H);
+          const s0 = panelX - W * 0.055;
+          const sc = g.createLinearGradient(s0, 0, s0 + W * 0.12, 0); sc.addColorStop(0, 'rgba(5,7,13,0)'); sc.addColorStop(1, 'rgba(5,7,13,0.82)');
+          g.fillStyle = sc; g.fillRect(s0, 0, W - s0, H);
         } else {
           const s1 = g.createLinearGradient(0, plot.y - 60, 0, plot.y + 30); s1.addColorStop(0, 'rgba(5,7,13,0.85)'); s1.addColorStop(1, 'rgba(5,7,13,0)');
           g.fillStyle = 'rgba(5,7,13,0.85)'; g.fillRect(0, 0, W, plot.y - 60); g.fillStyle = s1; g.fillRect(0, plot.y - 60, W, 90);
@@ -336,7 +373,7 @@ export default {
         if (p.kicker) {
           g.save(); g.globalAlpha = hk;
           g.fillStyle = Y; g.fillRect(panelX, kickY - 8, 28 * hk, 3);
-          text(g, p.kicker.toUpperCase(), panelX + 40, kickY, { size: portrait ? 28 : 22, weight: 500, family: 'mono', color: MUT, tracking: 3, maxW: panelW - 40 - 3 * p.kicker.length, baseline: 'middle' });
+          text(g, p.kicker.toUpperCase(), panelX + 40, kickY, { size: portrait ? 28 : 26, weight: 600, family: 'mono', color: '#9aa9c2', tracking: 3, maxW: panelW - 40 - 3 * p.kicker.length, baseline: 'middle' });
           g.restore();
         }
         titleFit.lines.forEach((ln, i) => {

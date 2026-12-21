@@ -21,7 +21,7 @@ export default {
   ],
   defaults: {
     title: 'Inside a gearbox',
-    subtitle: '3 gears  /  12:30 reduction  /  1 job: torque',
+    subtitle: '3 gears  /  2.5:1 reduction  /  1 job: torque',
     parts: ['Top cover', 'Drive pinion', 'Output gear', 'Idler gear', 'Ball bearing', 'Input shaft'],
     accent: '#ff7a1a',
   },
@@ -38,6 +38,9 @@ export default {
     lights.rim.color.set(CY); lights.rim.position.set(-7, 5, -6);
     scene.fog = new THREE.Fog(BG, 16, 40);
     const camera = kit.makeCamera(W, H, 34);
+    // 1:1: use the 16:9 horizontal field of view as the vertical one, so the whole assembly stays in frame
+    const sq = !portrait && W / H < 1.2;
+    if (sq) { camera.fov = (2 * Math.atan(Math.tan((34 * Math.PI) / 360) * (16 / 9)) * 180) / Math.PI; camera.updateProjectionMatrix(); }
 
     // blueprint floor: grid texture + shadow catcher
     const gridTex = kit.canvasTexture(512, 512, (g, w, h) => {
@@ -164,7 +167,8 @@ export default {
       const tau2 = phi2 + Math.PI + Math.PI / G[2].N - (tau1 - phi2) * G[1].N / G[2].N; th[2] = tau2 - toothC(G[2]);
       return th;
     };
-    const camKeys = portrait
+    const camKeysSq = [{ t: 0, pos: [-0.4, 1.4, 8.2], look: [0.2, 0, 0] }, { t: 1.2, pos: [-0.6, 2.4, 11.5], look: [0.6, 0, 0.3] }, { t: 3.0, pos: [-1.6, 3.8, 15.0], look: [1.4, -0.3, 0.8] }, { t: 8.8, pos: [2.2, 3.4, 15.0], look: [1.4, -0.3, 0.8] }, { t: 10.6, pos: [-1.0, 2.5, 12.4], look: [1.5, -1.1, 0.2] }, { t: 14, pos: [-1.4, 2.3, 12.0], look: [1.7, -1.2, 0.2] }];
+    const camKeys = sq ? camKeysSq : portrait
       ? [{ t: 0, pos: [1.2, 6.0, 12.6], look: [0, 0.0, 0] }, { t: 1.2, pos: [1.6, 6.6, 15.5], look: [0, 0.8, 0] }, { t: 3.0, pos: [3.6, 8.2, 19.0], look: [0, 2.0, 0.6] }, { t: 8.8, pos: [-2.6, 7.6, 19.0], look: [0, 2.0, 0.6] }, { t: 10.6, pos: [1.6, 6.8, 15.0], look: [0, -0.9, 0] }, { t: 14, pos: [1.0, 6.4, 14.4], look: [0, -1.0, 0] }]
       : [{ t: 0, pos: [-0.4, 1.4, 8.2], look: [0.2, 0, 0] }, { t: 1.2, pos: [-0.6, 2.4, 11.5], look: [0.6, 0, 0.3] }, { t: 3.0, pos: [-1.6, 3.8, 15.0], look: [1.4, -0.3, 0.8] }, { t: 8.8, pos: [2.2, 3.4, 15.0], look: [1.4, -0.3, 0.8] }, { t: 10.6, pos: [-1.0, 2.5, 12.4], look: [2.7, 0.1, 0.2] }, { t: 14, pos: [-1.4, 2.3, 12.0], look: [2.95, 0.15, 0.2] }];
 
@@ -182,7 +186,20 @@ export default {
       () => wp(shafts[0].obj, 0, 0, 1.55),
     ];
     const titleS = fitText(mg, p.title, portrait ? safe.w : W * 0.5, portrait ? 150 : 140, 40, 400, 'bebas');
-    const subP = fitParagraph(mg, p.subtitle, portrait ? safe.w : W * 0.46, portrait ? 100 : 70, portrait ? 34 : 28, 14, 500, 'mono', 1.3, 2);
+    // spec line: wrap only at the " / " separators (never inside a segment); fall back to word wrap for one long segment
+    const sepWrap = (str, maxW, max, min, maxLines) => {
+      const segs = String(str || '').split(/\s+\/\s+/).map((x) => x.trim()).filter(Boolean);
+      if (segs.length < 2) return fitParagraph(mg, str, maxW, 999, max, min, 500, 'mono', 1.3, maxLines);
+      for (let sz = max; sz >= min; sz--) {
+        mg.font = lib.font(500, sz, 'mono');
+        const lines = []; let cur = '';
+        for (const sg of segs) { const tryL = cur ? cur + '  /  ' + sg : sg; if (!cur || mg.measureText(tryL).width <= maxW) cur = tryL; else { lines.push(cur); cur = sg; } }
+        lines.push(cur);
+        if (lines.length <= maxLines && lines.every((ln) => mg.measureText(ln).width <= maxW)) return { size: sz, lines, lineHeight: sz * 1.3 };
+      }
+      return fitParagraph(mg, str, maxW, 999, min, min, 500, 'mono', 1.3, maxLines);
+    };
+    const subP = sepWrap(p.subtitle, portrait || sq ? safe.w : W * 0.46, portrait ? 34 : 28, 14, 2);
     const labS = portrait ? 34 : 33;
 
     return {
@@ -252,7 +269,7 @@ export default {
         // ---------- final title block ----------
         const fk = seg(t, 10.9, 11.7, ease.outCubic);
         if (fk > 0) {
-          const bw = portrait ? safe.w : W * 0.4, bh = portrait ? 300 : 236;
+          const bw = portrait ? safe.w : sq ? safe.w * 0.7 : W * 0.4, bh = portrait ? 300 : 236;
           const x0 = portrait ? safe.x : W - safe.x - bw, y0 = portrait ? H * 0.69 : H - safe.y - bh + 10;
           g.save(); g.globalAlpha = fk; g.translate(0, (1 - fk) * 30);
           lib.fillRoundRect(g, x0, y0, bw, bh, 6, rgba('#081521', 0.82), rgba(CY, 0.75), 2);
@@ -260,8 +277,8 @@ export default {
           g.strokeStyle = rgba(CY, 0.5); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x0, y0 + rowH); g.lineTo(x0 + bw, y0 + rowH);
           for (let k = 1; k < 3; k++) { g.moveTo(x0 + (bw * k) / 3, y0 + rowH); g.lineTo(x0 + (bw * k) / 3, y0 + bh); }
           g.stroke();
-          const ts = fitText(g, p.title.toUpperCase(), bw - 56, portrait ? 110 : 92, 20, 400, 'bebas');
-          text(g, p.title.toUpperCase(), x0 + 28, y0 + 26 + ts * 0.8, { size: ts, weight: 400, family: 'bebas', color: '#ffffff', tracking: 2 });
+          const tt = p.title.toUpperCase(), ts = fitText(g, tt, bw - 56 - 2 * tt.length, portrait ? 110 : sq ? 80 : 92, 20, 400, 'bebas');
+          text(g, tt, x0 + 28, y0 + 26 + ts * 0.8, { size: ts, weight: 400, family: 'bebas', color: '#ffffff', tracking: 2, maxW: bw - 56 });
           const ss = Math.min(portrait ? 28 : 22, fitText(g, p.subtitle, bw - 56, portrait ? 28 : 22, 10, 500, 'mono'));
           text(g, p.subtitle, x0 + 28, y0 + rowH - 22, { size: ss, weight: 500, family: 'mono', color: rgba(CY, 0.95) });
           const cells = ['REV A', 'SCALE 1:4', 'SHEET 01'];

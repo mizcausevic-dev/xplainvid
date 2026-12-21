@@ -100,7 +100,7 @@ export function makeStamp(str, color, size = 80, { family = 'condensed', weight 
     const y = r() * h; g.fillRect(0, y, w, r.range(1, 3));
   }
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-  return { canvas: c, w, h };
+  return { canvas: c, w, h, mips: mipChain(c, res) };
 }
 
 /** Draw a stamp canvas with a slam-in (p 0..1): scales down from big, rotates, lands with alpha. */
@@ -111,7 +111,7 @@ export function drawStamp(g, st, x, y, rot, p, alpha = 0.9) {
   g.save(); g.translate(x, y); g.rotate(rot); g.scale(sc, sc);
   g.globalAlpha *= alpha * clamp(k * 1.6);
   g.globalCompositeOperation = 'multiply';
-  g.drawImage(st.canvas, -st.w / 2, -st.h / 2, st.w, st.h);
+  g.drawImage(st.mips ? pickMip(g, st.mips) : st.canvas, -st.w / 2, -st.h / 2, st.w, st.h);
   g.restore();
 }
 
@@ -131,7 +131,9 @@ export function filmDamage(g, W, H, t, amount = 1, fps = 24) {
   const specks = Math.round(r.range(2, 9) * amount);
   for (let i = 0; i < specks; i++) {
     g.fillStyle = r() < 0.5 ? `rgba(0,0,0,${r.range(0.25, 0.6)})` : `rgba(240,235,220,${r.range(0.15, 0.4)})`;
-    g.beginPath(); g.ellipse(r() * W, r() * H, r.range(1, 4), r.range(1, 3), r() * 3, 0, TAU); g.fill();
+    // specks as small rotated rects: tiny path ellipses rasterized differently depending on what was drawn before
+    const x = r() * W, y = r() * H, rx = r.range(1, 4), ry = r.range(1, 3), a = r() * 3;
+    g.save(); g.translate(x, y); g.rotate(a); g.fillRect(-rx, -ry, rx * 2, ry * 2); g.restore();
   }
   g.restore();
 }
@@ -188,4 +190,28 @@ export function paragraph(g, str, x, y, maxW, maxH, { max = 60, min = 12, weight
   else if (valign === 'bottom') y0 = y + maxH - total;
   lines.forEach((ln, i) => L.text(g, ln, x, y0 + fp.lineHeight * i + fp.size * 0.86 + (fp.lineHeight - fp.size) / 2, { size: fp.size, weight, family, color, align, alpha, tracking, maxW }));
   return { ...fp, lines, height: total, top: y0 };
+}
+
+/**
+ * Mip chain for a pre-rendered canvas baked at `res` canvas px per logical px: the canvas plus halved copies.
+ * Drawing a canvas shrunk to well under half its size let the browser's scaled-image cache decide the pixels,
+ * which made the same frame render differently depending on what was drawn before. Use with pickMip().
+ */
+export function mipChain(c, res, minRes = 0.07) {
+  const out = [{ c, r: res }];
+  let cur = c, r = res;
+  while (r > minRes && cur.width > 16 && cur.height > 16) {
+    const n = makeCanvas(Math.ceil(cur.width / 2), Math.ceil(cur.height / 2)), ng = n.getContext('2d');
+    ng.imageSmoothingQuality = 'high';
+    ng.drawImage(cur, 0, 0, n.width, n.height);
+    cur = n; r /= 2; out.push({ c: n, r });
+  }
+  return out;
+}
+/** The smallest level that is still at least as dense as the current device scale of g. */
+export function pickMip(g, mips) {
+  const tf = g.getTransform(), m = Math.hypot(tf.a, tf.b);
+  let best = mips[0];
+  for (const l of mips) if (l.r >= m) best = l;
+  return best.c;
 }

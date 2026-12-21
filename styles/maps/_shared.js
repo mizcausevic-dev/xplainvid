@@ -139,8 +139,23 @@ export function landMask(lib, w = 2048) {
  * last line is not a lonely orphan. Returns { size, lines, lineHeight, width }.
  */
 export function balancedParagraph(lib, g, str, maxW, maxH, max, min, weight, family, lh = 1.15, maxLines = 99) {
-  const fit = lib.fitParagraph(g, str, maxW, maxH, max, min, weight, family, lh, maxLines);
+  let fit = lib.fitParagraph(g, str, maxW, maxH, max, min, weight, family, lh, maxLines);
   if (fit.lines.length < 2) return { ...fit, width: maxW };
+  // Orphan guard: when the last line is one lonely word, accept a slightly smaller size (down to ~86%)
+  // if it saves that line. Balancing alone cannot fix it because it keeps the line count.
+  const last = fit.lines[fit.lines.length - 1];
+  if (!/\s/.test(last.trim()) && !last.endsWith('\u2026')) {
+    const words = String(str ?? '').split(/\s+/).filter(Boolean);
+    g.save(); if ('letterSpacing' in g) g.letterSpacing = '0px';
+    for (let s = fit.size - 1; s >= Math.max(min, Math.round(fit.size * 0.86)); s--) {
+      g.font = lib.font(weight, s, family);
+      if (words.some((w) => g.measureText(w).width > maxW)) continue;
+      const ls = lib.wrapLines(g, str, maxW);
+      if (ls.length < fit.lines.length && ls.length * s * lh <= maxH) { fit = { size: s, lines: ls, lineHeight: s * lh }; break; }
+    }
+    g.restore();
+    if (fit.lines.length < 2) return { ...fit, width: maxW };
+  }
   g.save(); g.font = lib.font(weight, fit.size, family);
   let lo = maxW * 0.5, hi = maxW, best = fit.lines;
   for (let i = 0; i < 12; i++) {

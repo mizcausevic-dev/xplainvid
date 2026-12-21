@@ -64,7 +64,8 @@ export default {
     });
 
     // ---------- layout ----------
-    const L = {};
+    const L = { pillH: 68, pillAbove: false };
+    const square = !portrait && W / H < 1.2;
     if (portrait) {
       L.hub = { x: W / 2, y: safe.y + 352, r: 96 };
       L.pillY = L.hub.y + L.hub.r + 116;
@@ -81,6 +82,25 @@ export default {
         a.side = lastSolo ? 'top' : c === 0 ? 'left' : 'right';
       });
 
+    } else if (square) {
+      // 1:1: goal pill on its own row under the headline, hub in the gap between two 3-card columns,
+      // result banner on a full-width row at the bottom, all inside safe.
+      L.pillAbove = true; L.pillH = 60;
+      L.pillY = safe.y + 128;
+      L.banner = { w: safe.w, h: 136, x: safe.x, y: safe.y + safe.h - 136 - 22 };
+      const hubGap = 250;
+      L.cardW = (safe.w - hubGap) / 2; L.cardH = 164; L.gapY = 18;
+      const nl = Math.ceil(n / 2), nr = n - nl;
+      const zoneTop = L.pillY + L.pillH / 2 + 30, zoneBot = L.banner.y - 26, mid = (zoneTop + zoneBot) / 2;
+      L.hub = { x: W / 2, y: mid, r: 62 };
+      const colY = (k, m) => { const tot = m * L.cardH + (m - 1) * L.gapY; return mid - tot / 2 + k * (L.cardH + L.gapY); };
+      ag.forEach((a, i) => {
+        const left = i % 2 === 0, k = Math.floor(i / 2);
+        a.w = L.cardW; a.h = L.cardH;
+        a.x = left ? safe.x : safe.x + safe.w - L.cardW;
+        a.y = colY(k, left ? nl : nr);
+        a.side = left ? 'left' : 'right';
+      });
     } else {
       L.hub = { x: W / 2, y: H * 0.5, r: 108 };
       L.pillY = L.hub.y + L.hub.r + 108;
@@ -112,7 +132,7 @@ export default {
       } else {
         const dir = a.side === 'left' ? -1 : 1;
         const ang = Math.atan2(a.y + a.h / 2 - hub.y, dir * 260);
-        p0 = [hub.x + Math.cos(ang) * (hub.r + 26), hub.y + Math.sin(ang) * (hub.r + 26)];
+        p0 = [hub.x + Math.cos(ang) * hub.r * 1.24, hub.y + Math.sin(ang) * hub.r * 1.24];
         const ex = a.side === 'left' ? a.x + a.w : a.x, ey = a.y + a.h / 2;
         p3 = [ex, ey];
         p1 = [lerp(p0[0], ex, 0.45), p0[1]]; p2 = [lerp(p0[0], ex, 0.55), ey];
@@ -128,8 +148,11 @@ export default {
 
     // text fits (cached)
     const mc = lib.makeCanvas(8, 8).getContext('2d');
-    const titleFit = fitParagraph(mc, str(p.title), portrait ? safe.w : safe.w * 0.8, portrait ? 190 : 84, portrait ? 76 : 66, 26, 700, 'grotesk', 1.06, portrait ? 3 : 1);
-    const nameS = ag.map((a) => fitText(mc, a.name, a.w - 200, portrait ? 36 : 34, 16, 700, 'grotesk'));
+    const titleMaxW = portrait || square ? safe.w : safe.w * 0.8;
+    const titleFit = fitParagraph(mc, str(p.title), titleMaxW, portrait ? 190 : 84, portrait ? 76 : 66, 26, 700, 'grotesk', 1.06, portrait ? 3 : 1);
+    // one shared name size, so a single long agent name does not make its card look different from the rest
+    const nameFit = Math.min(...ag.map((a) => fitText(mc, a.name || ' ', a.w - 200, portrait ? 36 : 34, 16, 700, 'grotesk')));
+    const nameS = ag.map(() => nameFit);
     const taskS = ag.map((a) => fitText(mc, a.task, a.w - 52, portrait ? 24 : 23, 12, 500, 'mono'));
     const goalW = portrait ? safe.w * 0.86 : 560;
     const goalS = fitText(mc, str(p.goal), goalW - 90, portrait ? 34 : 30, 14, 600, 'grotesk');
@@ -214,12 +237,12 @@ export default {
       radialGlow(g, x, y, r * 3, fin > 0 ? mixColor(A, C.done, fin) : A, 0.35 + 0.2 * fin);
       g.save(); g.translate(x, y); g.rotate(t * 0.5);
       g.setLineDash([10, 14]); g.strokeStyle = rgba(A, 0.5); g.lineWidth = 2;
-      g.beginPath(); g.arc(0, 0, (r + 46) * boot, 0, TAU); g.stroke();
+      g.beginPath(); g.arc(0, 0, r * 1.43 * boot, 0, TAU); g.stroke();
       g.rotate(-t * 1.3); g.setLineDash([2, 10]); g.strokeStyle = rgba(C.violet, 0.8); g.lineWidth = 3;
-      g.beginPath(); g.arc(0, 0, (r + 66) * boot, 0, TAU); g.stroke();
+      g.beginPath(); g.arc(0, 0, r * 1.61 * boot, 0, TAU); g.stroke();
       g.restore();
       // aggregate progress ring
-      lib.ring(g, x, y, (r + 22) * boot, agg, fin > 0 ? mixColor(A, C.done, fin) : A, 8, 'rgba(255,255,255,.08)');
+      lib.ring(g, x, y, r * 1.2 * boot, agg, fin > 0 ? mixColor(A, C.done, fin) : A, Math.max(5, r * 0.075), 'rgba(255,255,255,.08)');
       // hex core
       g.save(); g.translate(x, y); g.scale(boot, boot);
       g.shadowColor = rgba(A, 0.6); g.shadowBlur = 50;
@@ -238,12 +261,14 @@ export default {
       // goal pill
       const gk = seg(t, 0.6, 1.2, ease.outCubic);
       if (gk > 0 && str(p.goal)) {
-        const gy = L.pillY;
+        const gy = L.pillY, ph = L.pillH;
         // short stem hub -> pill
-        g.fillStyle = rgba(A, 0.5); g.fillRect(x - 1.5, y + r + 26, 3, gy - 34 - (y + r + 26));
+        g.fillStyle = rgba(A, 0.5);
+        if (L.pillAbove) g.fillRect(x - 1.5, gy + ph / 2, 3, Math.max(0, y - r * 1.24 - (gy + ph / 2)));
+        else g.fillRect(x - 1.5, y + r * 1.24, 3, Math.max(0, gy - ph / 2 - (y + r * 1.24)));
         g.save(); g.globalAlpha = gk; g.translate(0, (1 - gk) * 16);
         g.font = font(600, goalS, 'grotesk'); const tw = Math.min(goalW - 90, g.measureText(str(p.goal)).width), pw = tw + 96;
-        fillRoundRect(g, x - pw / 2, gy - 34, pw, 68, 34, 'rgba(10,18,34,.92)', rgba(A, 0.55), 2);
+        fillRoundRect(g, x - pw / 2, gy - ph / 2, pw, ph, ph / 2, 'rgba(10,18,34,.92)', rgba(A, 0.55), 2);
         // target icon
         lib.circle(g, x - pw / 2 + 38, gy, 13, null, A, 2.5); lib.circle(g, x - pw / 2 + 38, gy, 5, A);
         text(g, lib.typewriter(str(p.goal), seg(t, 0.75, 1.8)), x - pw / 2 + 64, gy + 1, { size: goalS, weight: 600, family: 'grotesk', color: C.text, baseline: 'middle', maxW: goalW - 90 });
@@ -387,7 +412,7 @@ export default {
         titleFit.lines.forEach((ln, i) => {
           const k = seg(t, 0.25 + i * 0.15, 1.0 + i * 0.15, ease.outExpo);
           const y = safe.y + titleFit.lineHeight * (i + 0.8);
-          text(g, ln, W / 2, y + (1 - k) * 34, { size: titleFit.size, weight: 700, family: 'grotesk', color: '#f3f8ff', align: 'center', alpha: k, tracking: -titleFit.size * 0.02, maxW: portrait ? safe.w : safe.w * 0.86 });
+          text(g, ln, W / 2, y + (1 - k) * 34, { size: titleFit.size, weight: 700, family: 'grotesk', color: '#f3f8ff', align: 'center', alpha: k, tracking: -titleFit.size * 0.02, maxW: titleMaxW });
         });
         if (!words) { /* nothing */ }
         // thin accent rule under headline

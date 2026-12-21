@@ -210,22 +210,27 @@ export default {
 
     // ---------- camera framing ----------
     const fovR = (camera.fov * Math.PI) / 360;
-    const D0 = portrait ? 5.8 : 4.5, D1 = portrait ? 5.35 : 4.05;
+    // square: a smaller globe low and to the right, so it (and its arcs) stays clear of the stats column
+    const square = !portrait && W / H < 1.4;
+    const D0 = portrait ? 5.8 : square ? 7.2 : 4.5, D1 = portrait ? 5.35 : square ? 6.7 : 4.05;
     const screenShift = (dist, yFrac) => {
       const pxPerUnit = (H / 2) / (dist * Math.tan(fovR));
-      return portrait ? { x: 0, y: (H * yFrac - H / 2) / pxPerUnit } : { x: -(W * 0.64 - W / 2) / pxPerUnit, y: 0 };
+      return portrait ? { x: 0, y: (H * yFrac - H / 2) / pxPerUnit }
+        : square ? { x: -(W * 0.69 - W / 2) / pxPerUnit, y: (H * 0.6 - H / 2) / pxPerUnit }
+          : { x: -(W * 0.64 - W / 2) / pxPerUnit, y: 0 };
     };
     const tmp = new THREE.Vector3(), camPos = new THREE.Vector3();
 
     // ---------- overlay layout ----------
     const meas = lib.makeCanvas(8, 8).getContext('2d');
     const mx = safe.x;
-    const colW = portrait ? W - mx * 2 : Math.min(640, W * 0.34);
-    const title = balancedParagraph(lib, meas, p.title, colW, portrait ? 190 : 250, portrait ? 80 : 84, 30, 800, 'round', 1.08, 3);
+    const colW = portrait ? W - mx * 2 : square ? 360 : Math.min(640, W * 0.34);
+    const titleW = square ? W * 0.68 : colW; // square: the title runs across the top, above the globe
+    const title = balancedParagraph(lib, meas, p.title, titleW, portrait ? 190 : square ? 180 : 250, portrait ? 80 : square ? 76 : 84, 30, 800, 'round', 1.08, square ? 2 : 3);
     const titleY = safe.y;
     const titleBottom = titleY + title.lines.length * title.lineHeight;
-    const cardH = portrait ? 80 : 112, cardGap = portrait ? 10 : 16;
-    const cardsY = portrait ? safe.y + safe.h - hubs.length * (cardH + cardGap) + cardGap : titleBottom + 56;
+    const cardH = portrait ? 80 : square ? 100 : 112, cardGap = portrait ? 10 : 16;
+    const cardsY = portrait ? safe.y + safe.h - hubs.length * (cardH + cardGap) + cardGap : titleBottom + (square ? 48 : 56);
     const cards = hubs.map((h, i) => ({ x: mx, y: cardsY + i * (cardH + cardGap), w: portrait ? W - mx * 2 : colW, h: cardH }));
     const totalY = portrait ? titleBottom + 24 : Math.max(cardsY + hubs.length * (cardH + cardGap) + 30, safe.y + safe.h - 250);
     const hubValue = (hi, t) => arcs.reduce((s, a) => s + (a.hub === hi ? a.w * seg(t, a.land - 0.1, a.land + 0.9, ease.outCubic) : 0), 0) / totalW * p.total;
@@ -275,7 +280,7 @@ export default {
         // title
         title.lines.forEach((ln, i) => {
           const k = seg(t, 0.15 + i * 0.12, 0.85 + i * 0.12, ease.outExpo);
-          text(g, ln, portrait ? W / 2 : mx, titleY + (i + 0.82) * title.lineHeight + (1 - k) * 30, { size: title.size, weight: 800, family: 'round', color: '#f3f6ff', align: portrait ? 'center' : 'left', alpha: k, maxW: colW, shadow: { color: 'rgba(0,0,0,.5)', blur: 24, y: 4 } });
+          text(g, ln, portrait ? W / 2 : mx, titleY + (i + 0.82) * title.lineHeight + (1 - k) * 30, { size: title.size, weight: 800, family: 'round', color: '#f3f6ff', align: portrait ? 'center' : 'left', alpha: k, maxW: titleW, shadow: { color: 'rgba(0,0,0,.5)', blur: 24, y: 4 } });
         });
         const lineK = seg(t, 0.7, 1.5, ease.inOutCubic);
         if (lineK > 0 && !portrait && title.lines.length) { g.fillStyle = A; g.fillRect(mx, titleBottom + 16, 90 * lineK, 5); }

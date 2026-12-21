@@ -1,7 +1,7 @@
 // Whiteboard Sketch: a marker pen draws a whole explainer on a real-looking whiteboard. The title writes itself,
 // then 3-4 step boxes with doodle icons and arrows draw in sequence, and a red marker underlines the conclusion
 // and circles the final step. Every stroke is a progressive path reveal driven by one timeline of "ops".
-import { pathLen, pointAt, subPath, jitter, arcPts, strokePts, measure } from './_shared.js';
+import { pathLen, pointAt, subPath, jitter, arcPts, strokePts, measure, fitBalanced } from './_shared.js';
 
 // Doodle icons in unit space [-1, 1]. Each is a list of strokes; 'a' marks strokes drawn in the accent colour.
 const ICONS = {
@@ -62,7 +62,8 @@ export default {
   },
 
   setup({ W, H, portrait, p, lib, safe }) {
-    const { ease, seg, clamp, lerp, text, font, fitParagraph, fitText, rgba, shade, rng, makeCanvas, fbm } = lib;
+    const { ease, seg, clamp, lerp, text, font, fitText, rgba, shade, rng, makeCanvas, fbm } = lib;
+    const sq = !portrait && W < H * 1.4;
     const BLACK = '#1f2328', INK = p.ink, RED = p.accent;
     const steps = (p.steps || []).filter((s) => s != null).slice(0, 4);
     const n = Math.max(1, steps.length);
@@ -125,7 +126,17 @@ export default {
     const icons = n >= 4 ? ['bulb', 'gear', 'lens', 'rocket'] : n === 3 ? ['bulb', 'gear', 'rocket'] : n === 2 ? ['bulb', 'rocket'] : ['rocket'];
     const S = 7.8 / n, T0 = 1.9;
     const boxes = [];
-    if (!portrait) {
+    // Square with 3-4 steps: a 2-column grid of [box | label] cells (Z order) so the diagram fills the board.
+    const grid = sq && n >= 3;
+    const beside = portrait || grid;               // label to the right of its box (vs centred below it)
+    const innerBottom = frame.y + frame.h - 16;
+    if (grid) {
+      const top = titleY + 78, colGap = 90, rowGap = 92, circlePad = 44;
+      const cellW = (safe.w - colGap - circlePad) / 2;
+      const rows = Math.ceil(n / 2), availH = innerBottom - 190 - 56 - top;   // room for conclusion + circle overhang
+      const bh = Math.min(200, (availH - rowGap * (rows - 1)) / rows), bw = Math.min(bh * 1.05, cellW * 0.36);
+      for (let i = 0; i < n; i++) boxes.push({ x: safe.x + (i % 2) * (cellW + colGap), y: top + Math.floor(i / 2) * (bh + rowGap), w: bw, h: bh, labelW: cellW - bw - 48 });
+    } else if (!portrait) {
       const top = titleY + 140, gap = Math.min(n >= 4 ? 120 : 160, safe.w * 0.075);
       const bw = Math.min(370, (safe.w - 40 - gap * (n - 1)) / n), bh = Math.min(270, bw * 0.8);
       const totalW = n * bw + (n - 1) * gap, x0 = W / 2 - totalW / 2;
@@ -135,7 +146,8 @@ export default {
       const bh = Math.min(230, (availH - gap * (n - 1)) / n), bw = Math.min(250, bh * 1.12);
       for (let i = 0; i < n; i++) boxes.push({ x: safe.x + 10, y: top + i * (bh + gap), w: bw, h: bh, labelW: safe.w - bw - 60 });
     }
-    const labelFits = steps.map((s) => fitParagraph(mc, s, boxes[0].labelW, portrait ? 200 : 130, portrait ? 66 : 54, 22, 400, MK, 1.1, portrait ? 3 : 2));
+    const labelFits = steps.map((s) => fitBalanced(mc, s, boxes[0].labelW, grid ? boxes[0].h : portrait ? 200 : 130, portrait ? 66 : 54, 22, 400, MK, 1.1, beside ? 3 : 2));
+    const labelWidth = (i) => Math.min(boxes[i].labelW, Math.max(0, ...((labelFits[i]?.lines || []).map((l) => measure(mc, l, font(400, labelSize, MK))))));
     const labelSize = labelFits.length ? Math.min(...labelFits.map((f) => f.size)) : 40;
 
     boxes.forEach((b, i) => {
@@ -149,9 +161,9 @@ export default {
       // label
       const fit = labelFits[i];
       if (fit) {
-        const lines = fit.lines.slice(0, portrait ? 3 : 2), lh = labelSize * 1.1, dur = (lt[1] - lt[0]) / Math.max(1, lines.length);
+        const lines = fit.lines.slice(0, beside ? 3 : 2), lh = labelSize * 1.1, dur = (lt[1] - lt[0]) / Math.max(1, lines.length);
         lines.forEach((ln, j) => {
-          if (!portrait) addText(ln, b.x + b.w / 2, b.y + b.h + 64 + j * lh, labelSize, BLACK, lt[0] + j * dur, lt[0] + (j + 1) * dur, 'center');
+          if (!beside) addText(ln, b.x + b.w / 2, b.y + b.h + 64 + j * lh, labelSize, BLACK, lt[0] + j * dur, lt[0] + (j + 1) * dur, 'center');
           else addText(ln, b.x + b.w + 48, b.y + b.h / 2 + (j - (lines.length - 1) / 2) * lh + labelSize * 0.35, labelSize, BLACK, lt[0] + j * dur, lt[0] + (j + 1) * dur);
         });
       }
@@ -159,7 +171,9 @@ export default {
       if (!last) {
         const nb = boxes[i + 1];
         let pts;
-        if (!portrait) pts = handLine(b.x + b.w + 16, b.y + b.h * 0.46, nb.x - 18, nb.y + nb.h * 0.46, 70 + i, -0.22, 1.8);
+        if (grid && nb.y === b.y) pts = handLine(Math.min(nb.x - 78, b.x + b.w + 48 + labelWidth(i) + 18), b.y + b.h * 0.5, nb.x - 18, nb.y + nb.h * 0.5, 70 + i, -0.1, 1.8);
+        else if (grid) pts = handLine(b.x + b.w * 0.5, b.y + b.h + 14, nb.x + nb.w * 0.5, nb.y - 16, 70 + i, 0.08, 1.8);
+        else if (!portrait) pts = handLine(b.x + b.w + 16, b.y + b.h * 0.46, nb.x - 18, nb.y + nb.h * 0.46, 70 + i, -0.22, 1.8);
         else pts = handLine(b.x + b.w * 0.5, b.y + b.h + 14, nb.x + nb.w * 0.5, nb.y - 16, 70 + i, 0.25, 1.8);
         addPath(pts, a + S * 0.83, a + S * 0.93, BLACK, 6);
         addPath(arrowHead(pts, 26), a + S * 0.935, a + S * 0.985, BLACK, 6);
@@ -167,9 +181,9 @@ export default {
     });
 
     // conclusion
-    const concW = portrait ? safe.w : safe.w * 0.72;
-    const concTop = portrait ? H * 0.712 : boxes[0].y + boxes[0].h + (steps.some((s, i) => (labelFits[i]?.lines.length || 0) > 1) ? 210 : 165);
-    const concFit = fitParagraph(mc, p.conclusion, concW, portrait ? 180 : 110, portrait ? 80 : 80, 28, 400, MK, 1.12, 2);
+    const concW = portrait ? safe.w : sq ? safe.w - 40 : safe.w * 0.72;
+    const concTop = portrait ? H * 0.712 : grid ? boxes[n - 1].y + boxes[n - 1].h + 84 : boxes[0].y + boxes[0].h + (steps.some((s, i) => (labelFits[i]?.lines.length || 0) > 1) ? 210 : 165);
+    const concFit = fitBalanced(mc, p.conclusion, concW, portrait ? 180 : 110, portrait ? 80 : 80, 28, 400, MK, 1.12, 2);
     const concLines = concFit.lines;
     const cx0 = portrait ? safe.x : safe.x + 20;
     const cDur = 1.3 / Math.max(1, concLines.length);
@@ -184,8 +198,12 @@ export default {
     {
       const b = boxes[n - 1];
       let cx, cy, rx, ry;
-      if (!portrait) { cx = b.x + b.w / 2; cy = b.y + b.h / 2 + 50; rx = Math.min(b.w * 0.5 + 54, frame.x + frame.w - 40 - cx); ry = b.h * 0.5 + 100; }
-      else { const lw = Math.min(b.labelW, Math.max(0, ...((labelFits[n - 1]?.lines || []).map((l) => measure(mc, l, font(400, labelSize, MK)))))); cx = b.x + (b.w + 48 + lw) / 2; cy = b.y + b.h / 2; rx = (b.w + 48 + lw) / 2 + 40; ry = b.h / 2 + 40; }
+      const lw = labelWidth(n - 1);
+      if (!beside) {
+        // size from the card AND its label, then keep the whole ellipse inside the board (shift, never squash)
+        rx = Math.max(b.w * 0.5 + 54, lw * 0.5 + 46); ry = b.h * 0.5 + 100;
+        cx = Math.min(b.x + b.w / 2, frame.x + frame.w - 46 - rx * 1.11); cy = b.y + b.h / 2 + 50;
+      } else { cx = b.x + (b.w + 48 + lw) / 2; cy = b.y + b.h / 2; rx = (b.w + 48 + lw) / 2 + 40; ry = b.h / 2 + 40; }
       const pts = []; const K = 70;
       for (let i = 0; i <= K; i++) { const f = i / K, a = -2.2 + f * (Math.PI * 2 + 0.55), rr = 1 + 0.06 * Math.sin(f * 7) + f * 0.05; pts.push([cx + Math.cos(a) * rx * rr, cy + Math.sin(a) * ry * rr]); }
       addPath(jitter(pts, 2, 77, 0.5), 11.85, 12.5, RED, 9);
@@ -322,8 +340,12 @@ export default {
         const tr = g.createLinearGradient(0, trayY, 0, trayY + 34); tr.addColorStop(0, '#f2f4f6'); tr.addColorStop(0.4, '#b9c0c8'); tr.addColorStop(1, '#7d858e');
         g.save(); g.shadowColor = 'rgba(0,0,0,0.3)'; g.shadowBlur = 14; g.shadowOffsetY = 8;
         lib.fillRoundRect(g, frame.x + 40, trayY - 6, frame.w - 80, 34, 8, tr); g.restore();
+        // spare markers: lengths and spacing from the board width so they never overlap (square boards are narrow)
+        const Lm = Math.min(portrait ? 220 : 270, frame.w * 0.2);
+        let prevEnd = -Infinity;
         (portrait ? [[INK, 0.1], [RED, 0.38], [BLACK, 0.7]] : [[INK, 0.12], [RED, 0.29], [BLACK, 0.7]]).forEach(([c, fx]) => {
-          const mx = frame.x + frame.w * fx, my = trayY - 26, Lm = portrait ? 220 : 270, r = 17;
+          const mx = Math.max(frame.x + frame.w * fx, prevEnd + 40), my = trayY - 26, r = 17;
+          prevEnd = mx + Lm;
           g.save(); g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 10; g.shadowOffsetY = 5;
           const bg = g.createLinearGradient(0, my - r, 0, my + r); bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.5, '#e4e7eb'); bg.addColorStop(1, '#8f98a2');
           g.fillStyle = bg; lib.roundRect(g, mx, my - r, Lm, r * 2, r); g.fill(); g.restore();

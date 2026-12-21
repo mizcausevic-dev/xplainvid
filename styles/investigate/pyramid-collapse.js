@@ -39,7 +39,7 @@ export default {
   prompt: 'Make a 14-second Pyramid Collapse video "{title}": a pyramid of {unit} fills top-down with each member recruiting {ratio}, money flows up to the {topLabel}, the base cannot fill and cracks, the structure collapses and {currency}{lossValue} "{lossLabel}" lands with "{statLine}".',
   sfx: () => [{ t: 0.15, id: 'impact' }, { t: 0.8, id: 'cash' }, { t: 1.6, id: 'pop' }, { t: 2.6, id: 'pop' }, { t: 3.8, id: 'pop' }, { t: 5.2, id: 'tick' }, { t: 6.9, id: 'tick' }, { t: 8.6, id: 'glitch' }, { t: 9.0, id: 'riser' }, { t: 9.4, id: 'thud' }, { t: 9.6, id: 'impact' }, { t: 10.7, id: 'cash' }, { t: 11.9, id: 'impact' }],
 
-  setup({ W, H, portrait, p, lib }) {
+  setup({ W, H, portrait, p, lib, safe }) {
     const { ease, seg, clamp, lerp, text, font, rgba, makeCanvas, rng, noise1, shade, fillRoundRect, TAU, fitText, wobble } = lib;
     const A = p.accent, NAVY = '#0e1222', WHITE = '#f4efe6', RED = '#e5484d';
     const N = 6, COUNTS = [1, 3, 5, 7, 9, 11];
@@ -48,8 +48,10 @@ export default {
     const coins = p.unit === 'coins';
 
     // ---------- geometry ----------
+    const sq = !portrait && W / H < 1.3; // square: landscape timing, but the tiers scale to the narrower frame
     const G = portrait
       ? { cx: W / 2, top: 470, bottom: 1330, w0: 190, wN: W - 120, ground: 1560 }
+      : sq ? { cx: W / 2, top: 240, bottom: 880, w0: 180, wN: W - 140, ground: 1010 }
       : { cx: W * 0.5, top: 236, bottom: 940, w0: 230, wN: 1380, ground: 1010 };
     const tierH = (G.bottom - G.top) / N;
     const slabH = tierH * 0.38, iconH = tierH * 0.55;
@@ -60,7 +62,7 @@ export default {
       return { k, w, x: G.cx - w / 2, y, slabY, icons };
     });
     // timing: each tier takes longer; the base only partly fills
-    const S = [0.45, 1.6, 2.6, 3.8, 5.2, 6.9], DUR = [0.4, 0.8, 1.0, 1.2, 1.5, 1.8];
+    const S = [0.05, 1.6, 2.6, 3.8, 5.2, 6.9], DUR = [0.4, 0.8, 1.0, 1.2, 1.5, 1.8];
     const baseFill = 0.45;
     const tCrack = 8.5, tColl = 9.35, tLoss = 10.6;
     const filledCount = (k) => (k === N - 1 ? Math.round(COUNTS[k] * baseFill) : COUNTS[k]);
@@ -182,7 +184,14 @@ export default {
       if (cut >= 0) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y, 2, h); }
     };
 
-    const titleSize = (() => { const c = makeCanvas(8, 8).getContext('2d'); return fitText(c, p.title.toUpperCase(), portrait ? W * 0.86 : W * 0.5, portrait ? 92 : 84, 28, 400, 'heavy'); })();
+    const probe = makeCanvas(8, 8).getContext('2d');
+    const titleSize = fitText(probe, p.title.toUpperCase(), portrait ? W * 0.86 : W * 0.5, portrait ? 92 : 84, 28, 400, 'heavy');
+    // founder end position: drift right but keep the slab and the final tally badge inside the safe area
+    const tallyTS = portrait ? 46 : 40;
+    probe.font = font(400, tallyTS, 'heavy');
+    const tallyW = probe.measureText(`${pre}${money((Number(p.lossValue) || 0) * 0.4)}`).width + 36;
+    const fscEnd = portrait ? 0.75 : 0.8;
+    const fdxEnd = Math.min(portrait ? W * 0.3 : W * 0.42, safe.x + safe.w - G.cx - fscEnd * Math.max(G.w0, tallyW) / 2);
 
     return {
       draw(g, t) {
@@ -198,8 +207,8 @@ export default {
         // founder (tier 0): sits on top, then floats away with the money
         const t0r = tiers[0];
         const lift = seg(t, tColl - 0.2, tLoss + 0.6, ease.inOutCubic);
-        const fdx = lerp(0, portrait ? W * 0.3 : W * 0.42, lift), fdy = lerp(0, portrait ? -(t0r.y - 300) : -(t0r.y - 150), lift);
-        const fsc = lerp(1, portrait ? 0.75 : 0.8, lift);
+        const fdx = lerp(0, fdxEnd, lift), fdy = lerp(0, portrait ? -(t0r.y - 300) : -(t0r.y - 150), lift);
+        const fsc = lerp(1, fscEnd, lift);
         const fIn = seg(t, S[0], S[0] + 0.45, ease.outBack);
 
         // tiers 1..5 (intact until collapse)
@@ -299,7 +308,7 @@ export default {
           const tally = seg(t, 1.0, tColl, ease.inOutSine);
           if (tally > 0) {
             const str = `${pre}${money((Number(p.lossValue) || 0) * tally * 0.4)}`;
-            const ts = portrait ? 46 : 40;
+            const ts = tallyTS;
             g.font = font(400, ts, 'heavy'); const tw = g.measureText(str).width;
             fillRoundRect(g, G.cx - tw / 2 - 18, t0r.slabY - iconH * 1.35 - ts * 1.1, tw + 36, ts * 1.4, ts * 0.7, rgba(A, 0.16), rgba(A, 0.7), 2);
             text(g, str, G.cx, t0r.slabY - iconH * 1.35 - ts * 0.4, { size: ts, weight: 400, family: 'heavy', color: A, align: 'center', baseline: 'middle' });
@@ -322,28 +331,29 @@ export default {
         // loss figure
         const lk = seg(t, tLoss, tLoss + 0.5, ease.outExpo);
         if (lk > 0) {
-          const cx = portrait ? W / 2 : W * 0.46, cy = portrait ? H * 0.47 : H * 0.5;
+          const cx = portrait || sq ? W / 2 : W * 0.46, cy = portrait ? H * 0.47 : sq ? H * 0.42 : H * 0.5;
+          const bigW = portrait ? W * 0.86 : sq ? W * 0.72 : W * 0.56;
           const cnt = seg(t, tLoss, tLoss + 1.3, ease.outCubic);
           const big = `${pre}${money((Number(p.lossValue) || 0) * cnt)}`;
           const finalStr = `${pre}${money(Number(p.lossValue) || 0)}`;
-          const bs = fitText(g, finalStr, portrait ? W * 0.86 : W * 0.56, portrait ? 260 : 250, 60, 400, 'heavy');
+          const bs = fitText(g, finalStr, bigW, portrait ? 260 : sq ? 220 : 250, 60, 400, 'heavy');
           const land = seg(t, tLoss + 1.3, tLoss + 1.5);
           const pop = 1 + 0.06 * Math.sin(land * Math.PI);
           g.save(); g.globalAlpha = lk;
           const plate = g.createRadialGradient(cx, cy, 0, cx, cy, bs * 2.6); plate.addColorStop(0, 'rgba(8,10,20,0.8)'); plate.addColorStop(1, 'rgba(8,10,20,0)');
           g.fillStyle = plate; g.fillRect(cx - bs * 3, cy - bs * 2.4, bs * 6, bs * 4.8);
           g.translate(cx, cy); g.scale(pop * lerp(0.85, 1, lk), pop * lerp(0.85, 1, lk));
-          text(g, big, 0, 0, { size: bs, weight: 400, family: 'heavy', color: RED, align: 'center', baseline: 'middle', maxW: portrait ? W * 0.86 : W * 0.56, shadow: { color: 'rgba(229,72,77,0.45)', blur: 40, y: 0 } });
+          text(g, big, 0, 0, { size: bs, weight: 400, family: 'heavy', color: RED, align: 'center', baseline: 'middle', maxW: bigW, shadow: { color: 'rgba(229,72,77,0.45)', blur: 40, y: 0 } });
           g.restore();
           const sk = seg(t, tLoss + 0.6, tLoss + 1.1, ease.outCubic);
           if (sk > 0) {
-            const fp = lib.fitParagraph(g, p.lossLabel, portrait ? W * 0.84 : W * 0.5, portrait ? 130 : 110, portrait ? 52 : 46, 20, 800, 'sans', 1.12, 2);
+            const fp = lib.fitParagraph(g, p.lossLabel, portrait ? W * 0.84 : sq ? W * 0.8 : W * 0.5, portrait ? 130 : 110, portrait ? 52 : 46, 20, 800, 'sans', 1.12, 2);
             fp.lines.forEach((ln, i) => text(g, ln, cx, cy + bs * 0.62 + fp.lineHeight * (i + 0.7), { size: fp.size, weight: 800, color: WHITE, align: 'center', alpha: sk }));
             const sy = cy + bs * 0.62 + fp.lineHeight * (fp.lines.length + 0.7) + 30;
             const st = String(p.statLine || '');
             if (st.trim()) {
               const ss = portrait ? 36 : 32; g.font = font(700, ss, 'mono');
-              const sw = Math.min(portrait ? W * 0.88 : W * 0.6, g.measureText(st).width + 60);
+              const sw = Math.min(portrait || sq ? W * 0.88 : W * 0.6, g.measureText(st).width + 60);
               g.save(); g.globalAlpha = seg(t, tLoss + 1.0, tLoss + 1.5);
               fillRoundRect(g, cx - sw / 2, sy - ss * 0.95, sw, ss * 1.9, ss * 0.95, rgba(A, 0.14), rgba(A, 0.8), 2);
               text(g, st, cx, sy, { size: ss, weight: 700, family: 'mono', color: A, align: 'center', baseline: 'middle', maxW: sw - 48 });

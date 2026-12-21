@@ -21,9 +21,9 @@ export default {
   defaults: {
     title: 'xplainvid',
     tagline: 'Explainer videos from pure code. Zero render bills.',
-    command: 'npx xplainvid render --style terminal',
-    lines: ['Resolving 48 styles', 'Compiling scenes at 1920x1080', 'Encoding H.264 with WebCodecs', 'Mixing score + captions'],
-    result: 'Done in 4.2s  ->  out/launch.mp4',
+    command: 'node tools/render.mjs --style terminal-launch',
+    lines: ['Rendering the procedural soundtrack', 'Rendering 360 frames in headless Chromium', 'Encoding H.264 with ffmpeg (libx264)', 'Muxing AAC audio into the MP4'],
+    result: 'Wrote out/terminal-launch.mp4',
     accent: '#3ddc97',
   },
   prompt: 'Make a 12-second Terminal Launch video for {title}: type `{command}`, stream 3-5 short output lines, land the success line, then reveal the product name and tagline.',
@@ -32,10 +32,13 @@ export default {
   setup({ W, H, portrait, p, lib }) {
     const { ease, seg, clamp, lerp, text, font, fillRoundRect, rgba, radialGlow, grain, vignette, typewriter, wobble } = lib;
     const A = p.accent, mono = 'mono';
-    const win = portrait ? { w: W * 0.88, h: H * 0.46 } : { w: W * 0.7, h: H * 0.62 };
+    const square = !portrait && W / H < 1.2;
+    const win = portrait ? { w: W * 0.88, h: H * 0.46 } : square ? { w: W * 0.84, h: H * 0.58 } : { w: W * 0.7, h: H * 0.62 };
     const fs = portrait ? 34 : 30, lh = fs * 1.7;
     const spinner = ['|', '/', '-', '\\'];
     const tCmd = [0.6, 2.4], tOut = 2.9, perLine = 0.75, tDone = tOut + p.lines.length * perLine + 0.3, tPull = tDone + 1.1;
+    // The command's type size is fitted once to the FULL command, so it does not shrink while it types itself.
+    let cmdSize = null;
 
     return {
       draw(g, t) {
@@ -73,9 +76,10 @@ export default {
         const cmdP = seg(t, tCmd[0], tCmd[1]);
         const shown = typewriter(p.command, cmdP);
         const pw = text(g, '$ ', cx, y, { size: fs, weight: 700, family: mono, color: A });
-        text(g, shown, cx + pw, y, { size: fs, weight: 500, family: mono, color: '#e6edf3', maxW: maxW - pw });
+        if (cmdSize === null) cmdSize = Math.min(fs, lib.fitText(g, p.command || ' ', maxW - pw - fs * 0.7, fs, 12, 500, mono));
+        text(g, shown, cx + pw, y, { size: cmdSize, weight: 500, family: mono, color: '#e6edf3', maxW: maxW - pw });
         if (t < tOut && Math.floor(t * 2.2) % 2 === 0) {
-          g.save(); g.font = font(500, fs, mono); const cw = g.measureText(shown).width; g.restore();
+          g.save(); g.font = font(500, cmdSize, mono); const cw = g.measureText(shown).width; g.restore();
           g.fillStyle = A; g.fillRect(cx + pw + Math.min(cw, maxW - pw) + 4, y - fs * 0.85, fs * 0.55, fs * 1.05);
         }
         y += lh * 1.15;
