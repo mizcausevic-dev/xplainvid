@@ -12,11 +12,11 @@ export class SessionError extends Error { constructor(msg, code = 1) { super(msg
 /** Load Playwright's chromium lazily so `--list`/`--describe` work without it. */
 export async function loadChromium() {
   try { const m = await import('./pw.mjs'); if (!m.chromium) throw new Error('no chromium export'); return m.chromium; }
-  catch (e) { throw new SessionError('Playwright is not installed. Install it with:\n  npm i -D playwright && npx playwright install chromium\n(or set NODE_PATH to a global install).', 3); }
+  catch (e) { throw new SessionError('Playwright is not installed. Install it with:\n  npm i --no-save playwright && npx playwright install chromium\n(or set NODE_PATH to a global install).', 3); }
 }
 
 /**
- * openSession({ browsers }) — one local server, `browsers` Chromium instances (software WebGL runs in each browser's
+ * openSession({ browsers }): one local server, `browsers` Chromium instances (software WebGL runs in each browser's
  * GPU process, so separate browsers render in parallel while pages of one browser do not).
  */
 export async function openSession({ verbose = false, browsers: nBrowsers = 1 } = {}) {

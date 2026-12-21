@@ -9,14 +9,20 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.webm': 'video/webm', '.md': 'text/markdown; charset=utf-8', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json' };
 
-/** startServer(port, { onPost }) — onPost(req, res, url) handles POST requests (used by the render CLI to receive frames). */
+/** startServer(port, { onPost }): onPost(req, res, url) handles POST requests (used by the render CLI to receive frames). */
 export function startServer(port = 0, { onPost = null } = {}) {
+  let allowedHosts = new Set();
   const server = http.createServer((req, res) => {
     try {
+      // DNS-rebinding guard: only answer requests addressed to this loopback server by name.
+      if (!allowedHosts.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(403, { 'content-type': 'text/plain' }).end('Forbidden host'); return; }
       const url = new URL(req.url, 'http://x');
       if (req.method === 'POST') { if (onPost) return onPost(req, res, url); res.writeHead(405).end('Method not allowed'); return; }
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end('Method not allowed'); return; }
-      let p = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+      const decoded = decodeURIComponent(url.pathname);
+      // Never serve dotfiles or dot-directories (.git, .env, .github, ...), and refuse any '..' segment outright.
+      if (decoded.split(/[/\\]/).some((seg) => seg.startsWith('.'))) { res.writeHead(403, { 'content-type': 'text/plain' }).end('Forbidden'); return; }
+      let p = normalize(decoded).replace(/^([/\\])+/, '');
       let file = resolve(join(ROOT, p));
       if (file !== ROOT && !file.startsWith(ROOT + sep)) { res.writeHead(403).end('Forbidden'); return; }
       let st = statSync(file, { throwIfNoEntry: false });
@@ -27,7 +33,11 @@ export function startServer(port = 0, { onPost = null } = {}) {
       createReadStream(file).pipe(res);
     } catch { res.writeHead(400).end('Bad request'); }
   });
-  return new Promise((ok) => server.listen(port, '127.0.0.1', () => ok({ server, port: server.address().port, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((ok) => server.listen(port, '127.0.0.1', () => {
+    const bound = server.address().port;
+    allowedHosts = new Set([`127.0.0.1:${bound}`, `localhost:${bound}`]);
+    ok({ server, port: bound, url: `http://127.0.0.1:${bound}` });
+  }));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

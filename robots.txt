@@ -1,5 +1,9 @@
+# Crawlers only read /robots.txt at the root of a host, so these rules take effect only when the site is served
+# from a domain root (for example a custom domain). On a GitHub Pages project sub-path they are ignored; there,
+# render.html and player.html keep themselves out of search results with <meta name="robots" content="noindex">.
 User-agent: *
 Allow: /
 Disallow: /render.html
+Disallow: /player.html
 Disallow: /tests/
 Disallow: /tools/

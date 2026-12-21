@@ -2,6 +2,7 @@
 // Poster stills for the gallery + the social cover image.
 //
 //   node tools/posters.mjs [<id> ...] [--force] [--workers n] [--no-cover] [--quiet]
+//   node tools/posters.mjs --check     exit 1 (listing them) if any poster is missing or older than its sources; renders nothing
 //
 // For every registered style, renders the frame at `style.poster ?? duration * 0.6` in both aspects and writes
 //   posters/<id>-16x9.webp (640x360) and posters/<id>-9x16.webp (360x640)   (canvas.toDataURL('image/webp', 0.82))
@@ -58,6 +59,14 @@ for (const s of targets) {
   const files = Object.values(SIZES).map(([, , tag]) => join(OUT, `${s.id}-${tag}.webp`));
   const fresh = !force && manifest.styles[s.id]?.hash === hash && files.every(existsSync);
   if (!fresh) todo.push({ s, hash, t: Math.min(s.duration, Math.max(0, Number(s.poster ?? s.duration * 0.6))) });
+}
+if (flag('--check')) {
+  if (todo.length) {
+    console.error(`error: ${todo.length} of ${targets.length} style poster(s) are missing or stale: ${todo.map((j) => j.s.id).join(', ')}.\nRun: node tools/posters.mjs && node tools/catalog.mjs`);
+    process.exit(1);
+  }
+  console.log(`Posters are up to date (${targets.length} styles).`);
+  process.exit(0);
 }
 mkdirSync(OUT, { recursive: true });
 log(`Posters: ${targets.length} style(s), ${targets.length - todo.length} up to date, ${todo.length} to render.`);

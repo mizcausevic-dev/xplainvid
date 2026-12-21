@@ -42,6 +42,9 @@ jobs:
       - name: README catalog is up to date
         run: node tools/catalog.mjs --check
 
+      - name: Gallery posters are up to date
+        run: node tools/posters.mjs --check
+
       - name: Style QA (all styles, contact sheets)
         run: node tools/check-style.mjs --all --frames 4
 

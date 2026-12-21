@@ -64,6 +64,7 @@ Render one style
   node tools/render.mjs --style terminal-launch --payload '{"title":"Ship it"}' --out out/ship.mp4
      --payload-file payload.json   --aspect 16:9|9:16|1:1   --duration <2..30 s>
      --caption "Subtitle text"     --mood auto|pulse|calm|tense|uplift|cinematic|playful|noir|epic   --title "Video title"
+     --captions bold|minimal|karaoke|off   caption look (also works with --project)
 
 Render a multi-scene project (see APP_CONTRACT.md for the JSON format)
   node tools/render.mjs --project project.json --out out/video.mp4
@@ -156,7 +157,7 @@ function describeStyle(s) {
 function printList(STYLES, { json, collection }) {
   let list = STYLES;
   if (collection) { list = list.filter((s) => s.collection === collection); if (!list.length) throw new CliError(`Unknown collection "${collection}".${suggest(collection, [...new Set(STYLES.map((s) => s.collection))])}`); }
-  if (json) { process.stdout.write(JSON.stringify(list.map((s) => ({ id: s.id, collection: s.collection, tech: s.tech, duration: s.duration, mood: s.mood, title: s.title, tagline: s.tagline, featured: !!s.featured })), null, 2) + '\n'); return; }
+  if (json) { process.stdout.write(JSON.stringify(list.map((s) => ({ id: s.id, collection: s.collection, tech: s.tech, duration: s.duration, mood: s.mood, title: s.title, tagline: s.tagline, tags: s.tags || [], bestFor: s.bestFor || [], featured: !!s.featured })), null, 2) + '\n'); return; }
   const rows = [['ID', 'COLLECTION', 'TECH', 'DUR', 'TITLE'], ...list.map((s) => [s.id, s.collection, s.tech.toUpperCase(), `${s.duration}s`, s.title + (s.featured ? ' ★' : '')])];
   const w = rows[0].map((_, c) => Math.max(...rows.map((r) => r[c].length)));
   for (const r of rows) process.stdout.write(r.map((x, c) => (c === r.length - 1 ? x : x.padEnd(w[c]))).join('  ') + '\n');

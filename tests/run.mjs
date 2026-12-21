@@ -20,7 +20,7 @@ import http from 'node:http';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const lib = await import('../engine/lib.js');
-const { resolvePayload, encodePayload, decodePayload, ASPECTS } = await import('../engine/core.js');
+const { resolvePayload, encodePayload, decodePayload, ASPECTS, isAspect } = await import('../engine/core.js');
 const { validateProject, emptyProject, LIMITS, TRANSITIONS } = await import('../engine/compose.js');
 const { MOODS, SFX_IDS } = await import('../engine/audio.js');
 const { STYLES, STYLE_MAP, COLLECTIONS, getStyle } = await import('../styles/index.js');
@@ -221,6 +221,22 @@ describe('payload + project sanitizing (hostile input)', () => {
     assert.equal(v.project.captions.style, 'bold'); assert.equal(v.project.captions.position, 'bottom');
     assert.ok(v.errors.some((e) => /does-not-exist/.test(e)));
   });
+  it('rejects aspect names inherited from Object.prototype', () => {
+    for (const a of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf', '', null, 16, ['16:9'], { a: 1 }]) {
+      assert.equal(isAspect(a), false, String(a));
+      if (typeof a === 'string') assert.equal(ASPECTS[a], undefined, a);
+      const v = validateProject({ aspect: a, scenes: [{ style: style.id }] });
+      assert.equal(v.project.aspect, '16:9', String(a)); assert.equal(v.ok, false, String(a));
+    }
+    for (const a of ['16:9', '9:16', '1:1']) { assert.equal(isAspect(a), true); assert.equal(validateProject({ aspect: a }).project.aspect, a); }
+    assert.ok(Object.isFrozen(ASPECTS)); assert.equal(Object.getPrototypeOf(ASPECTS), null);
+  });
+  it('resolvePayload treats non-object payloads as empty', () => {
+    const defaults = resolvePayload(style, {});
+    for (const bad of ['abc', 42, true, null, undefined, [textField.key], ['x', 'y']]) assert.deepEqual(resolvePayload(style, bad), defaults, JSON.stringify(bad));
+    const inherited = Object.create({ [textField.key]: 'from prototype' });
+    assert.deepEqual(resolvePayload(style, inherited), defaults);
+  });
   it('caps the number of scenes', () => {
     const v = validateProject({ scenes: Array.from({ length: 500 }, () => ({ style: style.id })) });
     assert.equal(v.project.scenes.length, LIMITS.scenes);
@@ -318,6 +334,8 @@ describe('tools/render.mjs (CLI)', () => {
     const list = JSON.parse(r.stdout);
     assert.equal(list.length, STYLES.length);
     assert.ok(list.every((s) => s.id && s.collection && s.tech && s.duration && s.title));
+    // SKILL.md tells agents to match briefs on tags and bestFor straight from --list --json
+    assert.ok(list.every((s) => Array.isArray(s.tags) && s.tags.length && Array.isArray(s.bestFor) && s.bestFor.length));
   });
   it('--list prints a table', () => {
     const r = cli('--list');
@@ -348,13 +366,21 @@ describe('tools/serve.mjs', () => {
   let srv;
   before(async () => { const { startServer } = await import('../tools/serve.mjs'); srv = await startServer(0); });
   after(() => srv.server.close());
-  const get = (path, method = 'GET') => new Promise((ok, fail) => { const r = http.request(`${srv.url}${path}`, { method }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }); r.on('error', fail); r.end(); });
+  const get = (path, method = 'GET', headers = {}) => new Promise((ok, fail) => { const r = http.request(`${srv.url}${path}`, { method, headers }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }); r.on('error', fail); r.end(); });
   it('serves files and blocks path traversal', async () => {
     assert.equal(await get('/index.html'), 200);
     assert.equal(await get('/render.html'), 200);
     for (const p of ['/../../etc/passwd', '/%2e%2e/%2e%2e/etc/passwd', '/..%2f..%2fetc%2fpasswd', '/%2e%2e%5c%2e%2e%5cetc%5cpasswd']) assert.notEqual(await get(p), 200, p);
     assert.equal(await get('/index.html', 'POST'), 405);
     assert.equal(await get('/index.html', 'DELETE'), 405);
+  });
+  it('never serves dotfiles or dot-directories', async () => {
+    for (const p of ['/.git/config', '/.github/workflows/ci.yml', '/.env', '/%2egit/config', '/engine/.hidden', '/x/../.git/HEAD']) assert.equal(await get(p), 403, p);
+  });
+  it('rejects foreign Host headers (DNS rebinding)', async () => {
+    assert.equal(await get('/index.html', 'GET', { host: `localhost:${srv.port}` }), 200);
+    for (const host of [`evil.example:${srv.port}`, 'evil.example', `127.0.0.1:${srv.port + 1}`, `localhost.evil.example:${srv.port}`]) assert.equal(await get('/index.html', 'GET', { host }), 403, host);
+    assert.equal(await get('/x', 'POST', { host: `evil.example:${srv.port}` }), 403);
   });
 });
 
@@ -401,7 +427,9 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     assert.deepEqual(await visit(`studio.html#project=${encodePayload(project)}`, 3500), []);
   });
   it('hostile deep links do not crash any page', async () => {
-    for (const path of ['studio.html#style=__proto__', 'studio.html#style=constructor&p=e30', 'index.html#style=__proto__', 'thumbs.html#style=constructor', 'player.html?style=__proto__&t=1', 'render.html#project=bm90LWpzb24']) {
+    for (const path of ['studio.html#style=__proto__', 'studio.html#style=constructor&p=e30', 'index.html#style=__proto__', 'thumbs.html#style=constructor', 'player.html?style=__proto__&t=1', 'render.html#project=bm90LWpzb24',
+      `player.html?style=${STYLES[0].id}&aspect=constructor&t=1`, `player.html?style=${STYLES[0].id}&p=${encodePayload('abc')}&t=1`,
+      `studio.html#project=${encodePayload({ aspect: 'constructor', scenes: [{ style: STYLES[0].id }] })}`, `index.html#style=${STYLES[0].id}&aspect=toString`]) {
       const errs = await visit(path, 1800);
       assert.deepEqual(errs.filter((e) => /pageerror|TypeError|ReferenceError/.test(e)), [], path);
     }

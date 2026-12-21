@@ -45,7 +45,7 @@ list item and color, comes from a typed JSON payload, so you change the video by
 | Same input, same output | No | Usually | **Always: frames are pure functions of t** |
 | Edit one word | Regenerate and hope | Edit code, re-render | **Edit a field, see it instantly** |
 | Cost per render | Credits / GPU time | Your time | **$0: your browser or your CPU** |
-| Vertical + horizontal | Separate generations | Two layouts by hand | **Every style ships both (and 1:1)** |
+| Vertical + horizontal | Separate generations | Two layouts by hand | **Every style ships both, plus a 1:1 square render** |
 | Automation | Prompt APIs | Custom pipelines | **JSON in, MP4 out (CLI + agent skill)** |
 | Data stays on your machine | No | Yes | **Yes: no servers, no uploads** |
 
@@ -65,7 +65,8 @@ where precision, editability and repeatability matter more. That is what XplainV
   looks; short scenes play a style's arc faster, long scenes hold the final frame with a slow push-in.
 - **Safe by default.** Strict CSP, no `innerHTML` with user text, every share link and project file validated,
   zero third-party requests at runtime (three.js, mp4-muxer and fonts are vendored).
-- **Accessible, multilingual UI.** Keyboard shortcuts, reduced-motion support, light and dark themes, 8 UI languages.
+- **Accessible UI.** Keyboard shortcuts, reduced-motion support, light and dark themes. The gallery is available in
+  8 languages; the Studio and Thumbnail Maker are English-only for now.
 - **Tested.** Unit, sanitizer, registry-contract, browser and CLI tests, plus a per-style visual QA harness.
 
 ## Quick start
@@ -306,13 +307,13 @@ optional `sfx`, `poster`) and `setup(ctx)` returning `draw(g, t)` (plus `update`
 it in the collection's `index.js`; then:
 
 ```bash
-node tools/check-style.mjs <id>      # errors, blank frames, motion, determinism, cost + contact sheets in tests/out/
+node tools/check-style.mjs <id>      # errors, blank frames, motion, determinism, cost + 16:9, 9:16 and 1:1 contact sheets in tests/out/
 node tools/posters.mjs <id>          # gallery posters
 node tools/catalog.mjs               # README catalog
 npm test
 ```
 
-Open the contact sheets and look at them: a style is done when it passes and both aspects look polished.
+Open the contact sheets and look at them: a style is done when it passes and all three aspects (16:9, 9:16, 1:1) look polished.
 
 ## QA
 
@@ -331,7 +332,8 @@ ffprobe (codec, size, frame count, duration, audio).
 
 The repository root is the site. `.github/workflows/pages.yml` deploys it to GitHub Pages on every push to `main`
 (Settings → Pages → Source: GitHub Actions). All URLs are relative, so it works on a project sub-path.
-`.github/workflows/ci.yml` runs the tests, the catalog check and the style QA (Node 22, Playwright Chromium, ffmpeg).
+`.github/workflows/ci.yml` runs the tests, the catalog and poster freshness checks (`node tools/posters.mjs --check`)
+and the style QA in all three aspects (Node 22, Playwright Chromium, ffmpeg).
 After adding or changing styles, run `node tools/posters.mjs` and `node tools/catalog.mjs` and commit the results.
 
 ## Credits and licenses
@@ -342,6 +344,7 @@ After adding or changing styles, run `node tools/posters.mjs` and `node tools/ca
   were copied.
 - Third-party: [three.js](https://threejs.org) (MIT), [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) (MIT),
   fonts Inter, Manrope, Space Grotesk, JetBrains Mono, Anton, Bebas Neue, Archivo Black (SIL OFL 1.1) and
-  Permanent Marker (Apache 2.0). Details in [`NOTICE.md`](NOTICE.md).
+  Permanent Marker (Apache 2.0). World land outlines in the maps collection come from
+  [Natural Earth](https://www.naturalearthdata.com) (public domain). Details and full license texts in [`NOTICE.md`](NOTICE.md).
 - All sample names and data in the styles are fictional.
 - Security: see [`SECURITY.md`](SECURITY.md).

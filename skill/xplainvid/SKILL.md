@@ -71,7 +71,7 @@ numbers are clamped, invalid colors fall back to the default. Write within the l
 {
   "version": 1, "title": "Video title", "aspect": "16:9", "fps": 30,
   "scenes": [
-    { "style": "terminal-launch", "payload": { "title": "relay" }, "duration": 9, "transition": "cut",
+    { "style": "terminal-launch", "payload": { "title": "mergewright" }, "duration": 9, "transition": "cut",
       "caption": "Subtitle shown during this scene." },
     { "style": "agent-swarm", "payload": {}, "duration": 12, "transition": "whip", "caption": "..." }
   ],
@@ -159,26 +159,26 @@ flash-color double beat); the sheet shows one word per beat, then the stacked ty
 
 ## Worked example 2: a three-scene product explainer with captions
 
-Brief: "30-second landscape launch video for Relay, an AI tool that turns a goal into a reviewed pull request."
+Brief: "30-second landscape launch video for Mergewright, an AI tool that turns a goal into a reviewed pull request."
 
 Plan: hook with the command (`terminal-launch`), show how it works (`agent-swarm`), close on traction
 (`milestone-counter`). Write `project.json` (this exact file ships as `examples/agent-launch.json`):
 
 ```json
 {
-  "version": 1, "title": "Relay: agents that ship", "aspect": "16:9", "fps": 30,
+  "version": 1, "title": "Mergewright: agents that ship", "aspect": "16:9", "fps": 30,
   "scenes": [
     { "style": "terminal-launch", "duration": 9, "transition": "cut",
-      "payload": { "title": "relay", "tagline": "Give it a goal. Get a reviewed pull request.",
-        "command": "npx relay run \"ship onboarding v2\"", "lines": ["Planning 14 steps", "Spawning 6 agents", "Running 212 checks"],
+      "payload": { "title": "mergewright", "tagline": "Give it a goal. Get a reviewed pull request.",
+        "command": "mergewright run \"ship onboarding v2\"", "lines": ["Planning 14 steps", "Spawning 6 agents", "Running 212 checks"],
         "result": "PR #481 ready  ->  all checks green" },
-      "caption": "Meet Relay: you type one goal, it plans the work." },
+      "caption": "Meet Mergewright: you type one goal, it plans the work." },
     { "style": "agent-swarm", "duration": 12, "transition": "whip",
       "payload": { "title": "One goal. Six agents. One afternoon.", "goal": "Ship onboarding v2",
         "result": "PR ready to merge, all checks green", "stat": "38 min", "statLabel": "goal to review" },
       "caption": "Six specialised agents split the job, check each other, and report back." },
     { "style": "milestone-counter", "duration": 11, "transition": "zoom",
-      "payload": { "company": "Relay", "label": "Pull requests merged", "value": 120000, "prefix": "", "suffix": "+",
+      "payload": { "company": "Mergewright", "label": "Pull requests merged", "value": 120000, "prefix": "", "suffix": "+",
         "format": "full", "milestones": ["Private beta", "1,000 teams", "First 10k PRs", "Open source core", "120k merged"],
         "headline": "Your backlog, handled." },
       "caption": "Over 120,000 merged pull requests later: your backlog, handled." }
@@ -189,11 +189,11 @@ Plan: hook with the command (`terminal-launch`), show how it works (`agent-swarm
 ```
 
 ```bash
-node tools/render.mjs --project examples/agent-launch.json --scale 0.5 --out out/relay-draft.mp4
+node tools/render.mjs --project examples/agent-launch.json --scale 0.5 --out out/mergewright-draft.mp4
 # expect: 960x540 · 32.00 s · 960 frames, ffprobe line ends with ✓
-ffmpeg -v error -y -i out/relay-draft.mp4 -vf "fps=6/32,scale=640:-1,tile=3x2" -frames:v 1 out/relay-sheet.png
+ffmpeg -v error -y -i out/mergewright-draft.mp4 -vf "fps=6/32,scale=640:-1,tile=3x2" -frames:v 1 out/mergewright-sheet.png
 ```
 
 Reading the sheet: scene boundaries are at 9 s and 21 s; check the whip and zoom land there, the captions stay in
-the bottom band, and no demo names (e.g. "Ledgerly") remain. Two lines of caption over a dense chart? Shorten the
+the bottom band, and no demo names (e.g. "Acme") remain. Two lines of caption over a dense chart? Shorten the
 caption or set `"position": "middle"` and re-render. When it reads well, render the final with `--scale 1`.

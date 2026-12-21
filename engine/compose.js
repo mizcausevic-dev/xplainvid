@@ -3,7 +3,7 @@
 // and paints captions on top. A frame is a pure function of (project, t), so export can render any frame
 // in any order. Stages are created lazily and at most `maxAlive` of them are kept in memory.
 
-import { Stage, ASPECTS, resolvePayload, loadFonts, loadThree } from './core.js';
+import { Stage, ASPECTS, isAspect, resolvePayload, loadFonts, loadThree } from './core.js';
 import lib from './lib.js';
 import { STYLE_MAP } from '../styles/index.js';
 import { MOODS } from './audio.js';
@@ -56,7 +56,7 @@ export function validateProject(json) {
   const p = emptyProject();
   if (src.version !== undefined && num(src.version, 1) !== 1) errors.push(`Unknown project version "${cleanText(src.version, 12)}", reading it as version 1.`);
   if ('title' in src) p.title = cleanText(src.title, LIMITS.title) || p.title;
-  if ('aspect' in src) { if (ASPECTS[src.aspect]) p.aspect = src.aspect; else errors.push(`Unknown aspect "${cleanText(src.aspect, 12)}", using 16:9.`); }
+  if ('aspect' in src) { if (isAspect(src.aspect)) p.aspect = src.aspect; else errors.push(`Unknown aspect "${cleanText(src.aspect, 12)}", using 16:9.`); }
   if ('fps' in src) { const f = Math.round(num(src.fps, 30)); p.fps = FPS_OPTIONS.includes(f) ? f : 30; }
   const scenes = Array.isArray(src.scenes) ? src.scenes : [];
   if (src.scenes !== undefined && !Array.isArray(src.scenes)) errors.push('"scenes" must be a list.');

@@ -3,7 +3,7 @@
 // into MP4 with the vendored mp4-muxer. H.264 is preferred, then VP9, then AV1, with AAC or Opus audio.
 // If WebCodecs is missing, it falls back to MediaRecorder WebM (real-time, best effort).
 
-import { Muxer, ArrayBufferTarget } from '../vendor/mp4-muxer/mp4-muxer.mjs';
+import { Muxer, ArrayBufferTarget, FileSystemWritableFileStreamTarget } from '../vendor/mp4-muxer/mp4-muxer.mjs';
 
 const hasVE = () => typeof globalThis.VideoEncoder === 'function' && typeof globalThis.VideoFrame === 'function';
 const hasAE = () => typeof globalThis.AudioEncoder === 'function' && typeof globalThis.AudioData === 'function';
@@ -67,36 +67,64 @@ export function defaultBitrate(width, height, fps) {
   return Math.round(Math.min(60e6, Math.max(1.2e6, width * height * fps * 0.11)));
 }
 
+/**
+ * Largest estimated file the in-memory path will attempt. That path keeps every encoded chunk and then the whole
+ * MP4 in one ArrayBuffer, so peak memory is a multiple of the file size; past this a long 4K or 60 fps render would
+ * crash the tab at the very end with nothing saved. Bigger exports must stream to disk (`fileStream`).
+ */
+export const MAX_IN_MEMORY_BYTES = 1.5e9;
+
+/** Estimated output size in bytes at `bitrate` (default: defaultBitrate for the size) plus 160 kbps audio if `audio`. */
+export function estimateExportBytes({ width, height, fps = 30, duration, bitrate, audio = false } = {}) {
+  const br = bitrate || defaultBitrate(width, height, fps);
+  return Math.round(((br + (audio ? 160000 : 0)) * Math.max(0, Number(duration) || 0)) / 8);
+}
+
+function tooLargeError(bytes) {
+  const gb = (n) => `${(n / 1e9).toFixed(1)} GB`;
+  const e = new Error(`This video would be about ${gb(bytes)}, more than a browser tab can safely hold in memory (${gb(MAX_IN_MEMORY_BYTES)}). Choose a lower resolution or frame rate, or shorten the project`);
+  e.name = 'ExportTooLargeError'; e.code = 'too-large'; e.bytes = bytes;
+  return e;
+}
+
 const abortError = () => new DOMException('Export cancelled', 'AbortError');
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 /**
  * Render and encode. `render(t)` draws the frame for time t into `canvas` (it may return a Promise).
- * @returns {Promise<{ blob: Blob, mime: string, ext: string, codec: string, audioCodec: string|null, frames: number, seconds: number }>}
+ * Pass `fileStream` (a FileSystemWritableFileStream, e.g. from showSaveFilePicker) to stream the MP4 to disk instead
+ * of memory; it is closed on success and aborted on failure, and the result then has `blob: null, savedToFile: true`.
+ * Without it, exports estimated above MAX_IN_MEMORY_BYTES are refused up front with an ExportTooLargeError.
+ * @returns {Promise<{ blob: Blob|null, mime: string, ext: string, codec: string, audioCodec: string|null, frames: number, seconds: number }>}
  */
-export async function exportVideo({ render, canvas, duration, fps = 30, audio = null, bitrate, onProgress, signal, prefer = null, forceFallback = false } = {}) {
+export async function exportVideo({ render, canvas, duration, fps = 30, audio = null, bitrate, onProgress, signal, prefer = null, forceFallback = false, fileStream = null } = {}) {
   if (typeof render !== 'function' || !canvas) throw new TypeError('exportVideo needs render() and canvas');
   const dur = Math.max(1 / fps, Number(duration) || 0);
+  const streaming = !!fileStream && !forceFallback && hasVE();
+  const estimate = estimateExportBytes({ width: canvas.width, height: canvas.height, fps, duration: dur, bitrate, audio: !!audio });
+  if (!streaming && estimate > MAX_IN_MEMORY_BYTES) throw tooLargeError(estimate);
   if (signal?.aborted) throw abortError();
   if (!forceFallback && hasVE()) {
     const width = canvas.width - (canvas.width % 2), height = canvas.height - (canvas.height % 2);
     const cfg = await pickConfig({ width, height, fps, bitrate, prefer });
-    if (cfg.video) return encodeWebCodecs({ render, canvas, width, height, dur, fps, audio, cfg, onProgress, signal });
+    if (cfg.video) return encodeWebCodecs({ render, canvas, width, height, dur, fps, audio, cfg, onProgress, signal, fileStream: streaming ? fileStream : null });
+    if (streaming && estimate > MAX_IN_MEMORY_BYTES) throw tooLargeError(estimate); // the WebM fallback cannot stream
   }
   if (hasMR()) return recordRealtime({ render, canvas, dur, fps, audio, bitrate, onProgress, signal });
   throw new Error('This browser cannot encode video. Try a recent Chrome, Edge or Safari.');
 }
 
-async function encodeWebCodecs({ render, canvas, width, height, dur, fps, audio, cfg, onProgress, signal }) {
+async function encodeWebCodecs({ render, canvas, width, height, dur, fps, audio, cfg, onProgress, signal, fileStream = null }) {
   const frames = Math.max(1, Math.round(dur * fps));
   const started = performance.now();
   const hasAudio = !!(audio && cfg.audio && audio.length > 0);
-  const target = new ArrayBufferTarget();
+  // Streaming writes chunks straight to disk (moov at the end); in-memory puts moov first for instant web playback.
+  const target = fileStream ? new FileSystemWritableFileStreamTarget(fileStream) : new ArrayBufferTarget();
   const muxer = new Muxer({
     target,
     video: { codec: cfg.video.kind, width, height, frameRate: fps },
     ...(hasAudio ? { audio: { codec: cfg.audio.kind, sampleRate: 48000, numberOfChannels: 2 } } : {}),
-    fastStart: 'in-memory',
+    fastStart: fileStream ? false : 'in-memory',
     firstTimestampBehavior: 'offset',
   });
   let failure = null;
@@ -148,11 +176,13 @@ async function encodeWebCodecs({ render, canvas, width, height, dur, fps, audio,
     if (failure) throw failure;
     muxer.finalize();
     closeAll();
-    const blob = new Blob([target.buffer], { type: 'video/mp4' });
+    if (fileStream) await fileStream.close();
+    const blob = fileStream ? null : new Blob([target.buffer], { type: 'video/mp4' });
     report(frames, 'done');
-    return { blob, mime: 'video/mp4', ext: 'mp4', codec: cfg.video.codec, audioCodec: hasAudio ? cfg.audio.codec : null, frames, seconds: (performance.now() - started) / 1000, width, height };
+    return { blob, savedToFile: !!fileStream, mime: 'video/mp4', ext: 'mp4', codec: cfg.video.codec, audioCodec: hasAudio ? cfg.audio.codec : null, frames, seconds: (performance.now() - started) / 1000, width, height };
   } catch (e) {
     closeAll();
+    if (fileStream) { try { await fileStream.abort(); } catch { /* already closed */ } }
     throw e;
   }
 }

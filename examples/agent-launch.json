@@ -1,21 +1,21 @@
 {
   "version": 1,
-  "title": "Relay: agents that ship",
+  "title": "Mergewright: agents that ship",
   "aspect": "16:9",
   "fps": 30,
   "scenes": [
     {
       "style": "terminal-launch",
       "payload": {
-        "title": "relay",
+        "title": "mergewright",
         "tagline": "Give it a goal. Get a reviewed pull request.",
-        "command": "npx relay run \"ship onboarding v2\"",
+        "command": "mergewright run \"ship onboarding v2\"",
         "lines": ["Planning 14 steps", "Spawning 6 agents", "Running 212 checks"],
         "result": "PR #481 ready  ->  all checks green"
       },
       "duration": 9,
       "transition": "cut",
-      "caption": "Meet Relay: you type one goal, it plans the work."
+      "caption": "Meet Mergewright: you type one goal, it plans the work."
     },
     {
       "style": "agent-swarm",
@@ -33,7 +33,7 @@
     {
       "style": "milestone-counter",
       "payload": {
-        "company": "Relay",
+        "company": "Mergewright",
         "label": "Pull requests merged",
         "value": 120000,
         "prefix": "",

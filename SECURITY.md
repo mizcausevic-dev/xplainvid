@@ -21,7 +21,8 @@ XplainVid is a static site with no backend, accounts or analytics. The security 
 - **Deterministic styles.** Styles may not use timers, randomness, network or DOM APIs; `tools/check-style.mjs` and
   `tests/run.mjs` enforce it.
 - **Local tools.** `tools/serve.mjs` binds to 127.0.0.1, serves only the repository root (path traversal is
-  rejected) and accepts no writes; `tools/render.mjs` receives frames on a random per-run token URL and passes
+  rejected), never serves dotfiles such as `.git/` or `.env`, answers only requests addressed to `127.0.0.1:<port>`
+  or `localhost:<port>` (a DNS-rebinding guard) and accepts no writes; `tools/render.mjs` receives frames on a random per-run token URL and passes
   arguments to ffmpeg without a shell.
 
 ## Supported versions
