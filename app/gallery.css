@@ -194,7 +194,7 @@ svg { flex: none; }
   transition: border-color var(--dur-2) var(--ease), transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease); }
 .card[hidden] { display: none; }
 .card:hover, .card:focus-within { border-color: var(--line-2); transform: translateY(-2px); box-shadow: var(--shadow-2); }
-.card:focus-within:has(:focus-visible) { box-shadow: var(--shadow-2), 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-2); }
+.card:focus-within:has(:focus-visible) { box-shadow: var(--shadow-2), 0 0 0 2px var(--bg), 0 0 0 4px var(--focus-ring); }
 .card-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: calc(var(--card-r) - 1px) calc(var(--card-r) - 1px) 0 0; background: var(--media-bg); isolation: isolate; }
 .card-media::before { content: ""; position: absolute; inset: 0; z-index: 0; opacity: 1; transition: opacity var(--dur-3) var(--ease);
   background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.05) 50%, transparent 70%) 0 0 / 200% 100%, var(--card-tint, var(--media-bg)); animation: shimmer 1.6s linear infinite; }
@@ -446,4 +446,14 @@ body.modal-open .toast-host { z-index: 2147483647; }
   .codeline { flex-wrap: wrap; padding: 10px 10px 10px 12px; }
   .codeline code { flex-basis: calc(100% - 24px); }
   .codeline .btn { margin-left: auto; }
+}
+
+/* touch: 44px hit areas on coarse pointers */
+@media (pointer: coarse) {
+  .brand { min-height: 44px; }
+  .main-nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; }
+  .install-tabs [role="tab"] { min-height: 44px; }
+  .filter-btn { min-height: 44px; }
+  .stage-btn { min-width: 44px; }
+  .sort .select { min-height: 44px; height: 44px; }
 }

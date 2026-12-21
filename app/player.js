@@ -1,6 +1,6 @@
 // Embeddable single-style player.
 // player.html?style=<id>&aspect=16:9|9:16|1:1&p=<base64url JSON payload>&t=<seconds, renders a still>&scale=<0.1..2>&loop=0
-import { Stage, Loop, decodePayload, ASPECTS } from '../engine/core.js';
+import { Stage, Loop, decodePayload, isAspect } from '../engine/core.js';
 import { getStyle, STYLES } from '../styles/index.js';
 
 const q = new URLSearchParams(location.search);
@@ -8,7 +8,7 @@ const id = q.get('style') || STYLES[0]?.id;
 const style = getStyle(id);
 const canvas = document.getElementById('stage');
 const scale = Math.min(2, Math.max(0.1, Number(q.get('scale')) || 0.5));
-const aspect = ASPECTS[q.get('aspect')] ? q.get('aspect') : '16:9';
+const aspect = isAspect(q.get('aspect')) ? q.get('aspect') : '16:9';
 const stage = new Stage(canvas, { aspect, scale });
 const fit = () => { const r = canvas.width / canvas.height; canvas.className = innerWidth / innerHeight > r ? 'fit-h' : 'fit-w'; };
 addEventListener('resize', fit);

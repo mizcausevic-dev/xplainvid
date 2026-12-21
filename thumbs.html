@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' 'sha256-0aFboQ54E+1XbnLAq1IBAfNZ42bm9Pedme8l72NbxlI='; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' 'sha256-ms/jsJcM1Ylw62skNFI60/KU0ur8a8ECe6nISu4+xzM=' 'sha256-0aFboQ54E+1XbnLAq1IBAfNZ42bm9Pedme8l72NbxlI='; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'" />
 <meta name="description" content="XplainVid Thumbnail Maker: compose bold video thumbnails and Shorts covers from any style frame, your own image or a gradient." />
 <meta name="color-scheme" content="dark light" />
 <title>Thumbnail Maker · XplainVid</title>
@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="./vendor/fonts/fonts.css" />
 <link rel="stylesheet" href="./app/ui.css" />
 <link rel="stylesheet" href="./app/thumbs.css" />
+<script>try{var d=document.documentElement,s=localStorage.getItem('xv.theme');if(s==='light')d.setAttribute('data-theme','light');}catch(e){}</script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 <script type="module" src="./app/thumbs.js"></script>
 </head>

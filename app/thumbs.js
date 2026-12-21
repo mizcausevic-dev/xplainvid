@@ -17,7 +17,8 @@ const FORMATS = {
   '9:16': { W: 1080, H: 1920, name: 'Shorts' },
 };
 const STORE_KEY = 'xv-thumbs-v1';
-const THEME_KEY = 'xv-theme';
+const THEME_KEY = 'xv.theme'; // shared with the gallery and studio (and read by the pre-paint script in thumbs.html)
+const OLD_THEME_KEY = 'xv-theme'; // this page's former private key, migrated once
 const JPEG_LIMIT = 2 * 1024 * 1024;
 const DARK = '#07070a';
 const FILTER_OK = typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype;
@@ -995,14 +996,16 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   ui.theme.setAttribute('aria-label', t === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
 }
-// 'xv-theme' is this page's key; sibling pages use 'xv.theme'. Read either and write both so the theme follows you.
-const LEGACY_THEME_KEY = 'xv.theme';
-applyTheme((store.get(THEME_KEY) || store.get(LEGACY_THEME_KEY)) === 'light' ? 'light' : 'dark');
+// One theme for every page: 'xv.theme' is the only key. A value left under the old private key is moved over once,
+// unless a theme was already chosen on another page (that newer choice wins).
+if (store.get(THEME_KEY) == null && store.get(OLD_THEME_KEY) != null) store.set(THEME_KEY, store.get(OLD_THEME_KEY));
+try { localStorage.removeItem(OLD_THEME_KEY); } catch { /* storage unavailable */ }
+applyTheme(store.get(THEME_KEY) === 'light' ? 'light' : 'dark');
 ui.theme.addEventListener('click', () => {
   const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-  applyTheme(t); store.set(THEME_KEY, t); store.set(LEGACY_THEME_KEY, t);
+  applyTheme(t); store.set(THEME_KEY, t);
 });
-addEventListener('storage', (e) => { if (e.key === THEME_KEY || e.key === LEGACY_THEME_KEY) applyTheme(e.newValue === 'light' ? 'light' : 'dark'); });
+addEventListener('storage', (e) => { if (e.key === THEME_KEY) applyTheme(e.newValue === 'light' ? 'light' : 'dark'); });
 
 // ---------------------------------------------------------------- toast + announce
 function toast(msg, kind = '') {

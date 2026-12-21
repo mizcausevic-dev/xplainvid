@@ -4,7 +4,7 @@
 // Performance: at most one live card Stage + the hero Stage (paused while the dialog plays);
 // stills render one at a time on a single worker Stage during idle time.
 
-import { Stage, Loop, encodePayload, decodePayload, resolvePayload, ASPECTS, loadThree } from '../engine/core.js';
+import { Stage, Loop, encodePayload, decodePayload, resolvePayload, ASPECTS, isAspect, loadThree } from '../engine/core.js';
 import { initI18n, t, tn, applyI18n, setLang, getLang, onLangChange, LANGS } from './i18n.js';
 
 // ---------------------------------------------------------------- utilities
@@ -260,11 +260,12 @@ function buildCard(e) {
     if (e.palette[0]) media.style.setProperty('--card-tint', e.palette[0]);
     const errBox = el('div', { class: 'card-error' }, icon('warn'), el('span', { 'data-i18n': 'card.error', text: t('card.error') }));
     const progress = el('span', { class: 'card-progress' });
-    media.append(
+    // Element.append() stringifies null, so optional children are filtered out first.
+    media.append(...[
       e.collTitle ? el('span', { class: 'card-coll', text: e.collTitle }) : null,
       S.featured.has(e.id) && e.featured ? bindAttr(el('span', { class: 'card-feat', role: 'img' }, icon('spark')), 'aria-label', () => t('card.featured')) : null,
       el('span', { class: 'card-play' }, icon('play')), progress, errBox,
-    );
+    ].filter(Boolean));
     const tagId = `tl-${e.id}`;
     const link = el('a', { href: `#style=${encodeURIComponent(e.id)}`, 'aria-describedby': tagId, text: e.title });
     const swatches = el('span', { class: 'swatches', 'aria-hidden': 'true' }, e.palette.slice(0, 5).map((c) => { const i = el('i'); i.style.background = c; return i; }));
@@ -606,7 +607,7 @@ function step(dir) {
   showStyle(list[(i + dir + list.length) % list.length], { aspect: M.aspect, edits: {} });
 }
 function showStyle(e, { aspect = '16:9', edits = {} } = {}) {
-  M.entry = e; M.aspect = ASPECTS[aspect] ? aspect : '16:9';
+  M.entry = e; M.aspect = isAspect(aspect) ? aspect : '16:9';
   M.edits = sanitizeEdits(e.s, edits);
   $('pv-title').textContent = e.title;
   $('pv-coll').textContent = e.collTitle || '';
@@ -615,7 +616,8 @@ function showStyle(e, { aspect = '16:9', edits = {} } = {}) {
   $('pv-tagline').textContent = e.tagline;
   $('pv-tech').textContent = e.tech.toUpperCase();
   $('pv-duration').textContent = `${Math.round(e.duration)}s`;
-  $('pv-mood').textContent = e.mood || '—';
+  $('pv-mood').textContent = e.mood || '';
+  $('pv-mood').parentElement.hidden = !e.mood;
   $('pv-palette').replaceChildren(...e.palette.map((c) => { const i = el('i'); i.style.background = c; return el('li', {}, i, el('span', { text: c.toLowerCase() })); }));
   $('pv-palette').closest('.pv-palette-wrap').hidden = !e.palette.length;
   $('pv-bestfor').replaceChildren(...e.bestFor.map((b) => el('li', { text: b })));
@@ -777,8 +779,12 @@ async function downloadPng() {
   finally { try { st.dispose(); } catch { /* ignore */ } btn.disabled = false; }
 }
 function exportUI(on, label = '', p = 0) {
+  const wasOn = !$('pv-export').hidden;
   $('pv-export').hidden = !on;
   $('act-export').disabled = on;
+  // Disabling the focused Export button drops focus to <body>: hand it to Cancel, and back when done.
+  if (on && !wasOn) $('pv-export-cancel').focus();
+  else if (!on && wasOn && M.open && (document.activeElement === document.body || $('pv-export').contains(document.activeElement))) $('act-export').focus();
   if (label) $('pv-export-label').textContent = label;
   $('pv-export-fill').style.transform = `scaleX(${clamp(p, 0, 1)})`;
 }
@@ -925,7 +931,12 @@ function onHash() {
   const r = parseHash();
   if (!r) { if (M.open) M.dlg.close(); return; }
   const e = S.byId.get(r.id);
-  if (!e) { if (M.open) M.dlg.close(); return; }
+  if (!e) {
+    if (M.open) M.dlg.close();
+    toast(t('deeplink.missing', { id: String(r.id || '').slice(0, 40) }), { error: true, ms: 5000 });
+    history.replaceState(history.state, '', location.pathname + location.search);
+    return;
+  }
   if (M.open && M.entry === e && r.aspect === M.aspect) return;
   openModal(e, { aspect: r.aspect, edits: r.p });
 }

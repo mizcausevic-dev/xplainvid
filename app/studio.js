@@ -1,6 +1,6 @@
 // XplainVid Studio: arrange code-rendered scenes, caption them, score them and export MP4, all in the browser.
 // Security: user and payload text only ever reaches the DOM through textContent / value / attributes.
-import { ASPECTS, Stage, encodePayload, decodePayload, lib } from '../engine/core.js';
+import { ASPECTS, isAspect, Stage, encodePayload, decodePayload, lib } from '../engine/core.js';
 import { STYLES, STYLE_MAP, COLLECTIONS } from '../styles/index.js';
 import { Composer, validateProject, emptyProject, makeScene, loadStage, resolveMood, autoMood, TRANSITIONS, TRANSITION_TIME, CAPTION_STYLES, CAPTION_POSITIONS, LIMITS, FPS_OPTIONS } from '../engine/compose.js';
 import { AudioPreview, renderSoundtrack, MOODS, MOOD_INFO } from '../engine/audio.js';
@@ -647,7 +647,7 @@ function renderProjectPane() {
   fps.addEventListener('change', () => commit((p) => { p.fps = Number(fps.value); }, { scope: 'meta' }));
   pane.append(group('Video',
     field('Title', title, { counter: counterFor(title, LIMITS.title) }),
-    h('div', { class: 'field' }, h('span', { class: 'label', text: 'Format' }), segControl('Aspect ratio', [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1']], project.aspect, (a) => setAspect(a)), h('p', { class: 'hint', text: 'Landscape, vertical for Shorts, Reels and TikTok, or square. Styles re-lay themselves out for each shape.' })),
+    h('div', { class: 'field' }, h('span', { class: 'label', text: 'Format' }), segControl('Aspect ratio', [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1']], project.aspect, (a) => setAspect(a)), h('p', { class: 'hint', text: 'Landscape, vertical for Shorts, Reels and TikTok, or square. Styles have their own landscape and vertical layouts; square uses the landscape layout in a square frame, so preview each scene before you export.' })),
     field('Frame rate', fps)));
 
   // soundtrack
@@ -698,7 +698,7 @@ function rangeField(label, value, min, max, onInput) {
   return field(label, r, { counter: out });
 }
 function setAspect(a) {
-  if (!ASPECTS[a] || a === project.aspect) return;
+  if (!isAspect(a) || a === project.aspect) return;
   commit((p) => { p.aspect = a; }, { scope: 'all' });
   thumbs.queue.length = 0;
 }
@@ -832,6 +832,7 @@ function applyTemplate(tpl) {
   const p = buildTemplate(tpl);
   commit((pr) => { Object.assign(pr, p); }, { scope: 'all' });
   sel = 0; changed('all'); seek(sceneLocalPoster(0), { keepPlaying: false });
+  focusCard(0); // the template card that had focus is gone once the project has scenes
   toast(`Started from the “${tpl.title}” template`, { action: { label: 'Undo', fn: undo } });
 }
 function renderTemplates() {
@@ -955,9 +956,15 @@ function saveJson() {
 }
 async function openJson(file) {
   if (!file) return;
-  if (file.size > 2_000_000) return toast('That file is too large to be a project file.');
-  const v = validateProject(await file.text());
-  if (!v.project.scenes.length && !v.ok) return toast(v.errors[0] || 'That file is not a XplainVid project.', { tone: 'error' });
+  if (file.size > 2_000_000) return toast('That file is over 2 MB, which is too large for a project file, so your project was left as it is. Choose a .xplainvid.json file saved from Studio.', { tone: 'error' });
+  let text = '';
+  try { text = await file.text(); } catch { return toast('That file could not be read, so your project was left as it is. Try choosing it again.', { tone: 'error' }); }
+  // A file with no usable scenes (not JSON, a package.json, an empty project) must never replace the current work.
+  const keep = 'so your project was left as it is. Choose a .xplainvid.json file saved from Studio.';
+  let json;
+  try { json = JSON.parse(text); } catch { return toast(`That file is not valid JSON, ${keep}`, { tone: 'error' }); }
+  const v = validateProject(json);
+  if (!v.project.scenes.length) return toast(`That file has no scenes XplainVid can use, ${keep}`, { tone: 'error' });
   commit((p) => { Object.assign(p, v.project); }, { scope: 'all' });
   sel = 0; changed('all'); seek(0, { keepPlaying: false });
   toast(v.errors.length ? `Opened with ${v.errors.length} fix${v.errors.length === 1 ? '' : 'es'}: ${v.errors[0]}` : `Opened “${v.project.title}”`, { action: { label: 'Undo', fn: undo }, timeout: 6000 });
@@ -999,7 +1006,7 @@ function loadInitial() {
     const st = Object.prototype.hasOwnProperty.call(STYLE_MAP, q.get('style')) ? STYLE_MAP[q.get('style')] : null; // own keys only: #style=__proto__ must not resolve
     if (st) {
       const payload = q.has('p') ? decodePayload(q.get('p')) : {};
-      const aspect = ASPECTS[q.get('aspect')] ? q.get('aspect') : '16:9';
+      const aspect = isAspect(q.get('aspect')) ? q.get('aspect') : '16:9';
       imported = { p: { ...emptyProject(), title: st.title, aspect, scenes: [makeScene(st, { payload: payload && typeof payload === 'object' ? payload : {}, transition: 'cut' })] }, msg: `Opened “${st.title}” from the gallery.` };
     } else toast('That style is not available in this version.', { tone: 'error' });
   }
