@@ -4,7 +4,7 @@
 // Checks: contract metadata, banned nondeterminism APIs in source, setup/render errors, console errors,
 // blank frames, frame-to-frame motion, determinism (same t => same pixels, all frames re-rendered in reverse order), render cost.
 // Writes a contact sheet PNG per style+aspect to --out so you can LOOK at the result.
-import { chromium } from './pw.mjs';
+import { chromium, GL_ARGS } from './pw.mjs';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ const skipVals = new Set(['--aspects', '--frames', '--scale', '--out', '--collec
 let ids = argv.filter((a) => !a.startsWith('--') && !skipVals.has(a));
 
 const { server, url } = await startServer(0);
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
+const browser = await chromium.launch({ args: GL_ARGS });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const consoleErrors = [];
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
