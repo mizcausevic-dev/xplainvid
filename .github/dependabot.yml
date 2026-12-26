@@ -1,0 +1,14 @@
+# Keep the GitHub Actions used by .github/workflows current (security fixes, runtime deprecations such as Node.js 20).
+# The site itself has no npm dependencies (three.js, mp4-muxer and fonts are vendored), so only Actions are tracked.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"
