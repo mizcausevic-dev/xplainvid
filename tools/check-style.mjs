@@ -76,21 +76,31 @@ for (const id of ids) {
     const out = await page.evaluate(async ({ FRAMES, wantSheet }) => {
       const st = window.XV.stage, d = st.duration, c = st.canvas, g = c.getContext('2d', { willReadFrequently: true });
       const times = Array.from({ length: FRAMES }, (_, i) => +(0.15 + (i * (d - 0.4)) / Math.max(1, FRAMES - 1)).toFixed(3));
-      const hash = () => { const px = g.getImageData(0, 0, c.width, c.height).data; let h = 2166136261 >>> 0, sum = 0, sum2 = 0, n = 0; for (let i = 0; i < px.length; i += 4) { h ^= px[i] ^ (px[i + 1] << 8) ^ (px[i + 2] << 16); h = Math.imul(h, 16777619); if ((i >> 2) % 7 === 0) { const l = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11; sum += l; sum2 += l * l; n++; } } const mean = sum / n; return { h: h >>> 0, mean, std: Math.sqrt(Math.max(0, sum2 / n - mean * mean)) }; };
+      const pxs = []; let lastPx = null;
+      const hash = () => { const px = lastPx = g.getImageData(0, 0, c.width, c.height).data; let h = 2166136261 >>> 0, sum = 0, sum2 = 0, n = 0; for (let i = 0; i < px.length; i += 4) { h ^= px[i] ^ (px[i + 1] << 8) ^ (px[i + 2] << 16); h = Math.imul(h, 16777619); if ((i >> 2) % 7 === 0) { const l = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11; sum += l; sum2 += l * l; n++; } } const mean = sum / n; return { h: h >>> 0, mean, std: Math.sqrt(Math.max(0, sum2 / n - mean * mean)) }; };
       const frames = [], errors = []; const costs = [];
+      // Warm-up: Chrome may move a canvas from GPU to CPU raster after its first pixel readback. Read back once before
+      // measuring so every compared frame is drawn by the same rasterizer (otherwise frame 0 can differ by AA noise).
+      window.XV.renderAt(times[0]); g.getImageData(0, 0, 1, 1); g.getImageData(0, 0, c.width, c.height);
       const sheet = document.createElement('canvas'); const cols = 3, rows = Math.ceil(times.length / cols);
       const tw = 480, th = Math.round(tw * c.height / c.width); sheet.width = cols * tw + (cols + 1) * 8; sheet.height = rows * (th + 30) + 8;
       const sg = sheet.getContext('2d'); sg.fillStyle = '#111'; sg.fillRect(0, 0, sheet.width, sheet.height);
       for (let i = 0; i < times.length; i++) {
         const t0 = performance.now(); const e = window.XV.renderAt(times[i]); costs.push(performance.now() - t0);
         if (e) errors.push(`t=${times[i]}: ${e}`);
-        frames.push({ t: times[i], ...hash() });
+        frames.push({ t: times[i], ...hash() }); pxs.push(lastPx);
         const x = 8 + (i % cols) * (tw + 8), y = 8 + Math.floor(i / cols) * (th + 30);
         sg.drawImage(c, x, y, tw, th); sg.fillStyle = '#ddd'; sg.font = '600 16px monospace'; sg.fillText(`t=${times[i]}s`, x, y + th + 20);
       }
       // determinism: re-render EVERY frame in reverse order (catches state carried from later frames)
       const det = [];
-      for (let i = times.length - 1; i >= 0; i--) { window.XV.renderAt(times[i]); det.push(hash().h === frames[i].h); }
+      for (let i = times.length - 1; i >= 0; i--) {
+        window.XV.renderAt(times[i]);
+        if (hash().h === frames[i].h) { det.push({ ok: true }); continue; }
+        const a = pxs[i], b = lastPx; let n = 0, max = 0;
+        for (let k = 0; k < a.length; k++) { const dlt = Math.abs(a[k] - b[k]); if (dlt) { n++; if (dlt > max) max = dlt; } }
+        det.push({ ok: false, t: times[i], n: Math.ceil(n / 4), max });
+      }
       // render beyond bounds must not throw
       const e2 = window.XV.renderAt(d + 5); if (e2) errors.push('t>duration: ' + e2);
       const e3 = window.XV.renderAt(-1); if (e3) errors.push('t<0: ' + e3);
@@ -102,7 +112,8 @@ for (const id of ids) {
     if (blank.length) { r.ok = false; problems.push(`[${aspect}] ${blank.length} near-blank frame(s) at t=${blank.map((f) => f.t).join(',')}`); }
     const uniq = new Set(out.frames.map((f) => f.h)).size;
     if (uniq < Math.min(3, out.frames.length)) { r.ok = false; problems.push(`[${aspect}] only ${uniq} distinct frames: no visible motion`); }
-    if (!out.det.every(Boolean)) { r.ok = false; problems.push(`[${aspect}] NONDETERMINISTIC: same t rendered different pixels`); }
+    const nd = out.det.filter((x) => !x.ok);
+    if (nd.length) { r.ok = false; problems.push(`[${aspect}] NONDETERMINISTIC: same t rendered different pixels (${nd.map((x) => `t=${x.t}: ~${x.n} px, max delta ${x.max}`).join('; ')})`); }
     if (consoleErrors.length) { r.ok = false; problems.push(...consoleErrors.slice(0, 5).map((e) => `[${aspect}] console: ${e.slice(0, 300)}`)); }
     if (out.avgMs > 120) warnings.push(`[${aspect}] slow: avg ${r.avgMs} ms/frame at scale ${SCALE} (software GL in CI is slower than real GPUs)`);
     if (out.sheet) { const f = join(OUT, `${id}__${aspect.replace(':', 'x')}.png`); writeFileSync(f, Buffer.from(out.sheet.split(',')[1], 'base64')); r.sheet = f; }
