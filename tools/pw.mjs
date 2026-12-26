@@ -4,4 +4,7 @@ let pw;
 try { pw = await import('playwright'); } catch { pw = createRequire(import.meta.url)('playwright'); }
 export const chromium = pw.chromium || pw.default?.chromium;
 /** Launch flags that give headless Chromium a working (software) WebGL. */
-export const GL_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'];
+// WebGL via SwiftShader. 2D canvases are forced to CPU raster: otherwise Chrome may move a canvas between GPU and
+// CPU raster mid-run (after readbacks, or once it is drawn as an image often), and the two backends anti-alias
+// differently. Pinning one backend makes automated renders (QA, posters, CLI) byte-reproducible across runs.
+export const GL_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-accelerated-2d-canvas'];

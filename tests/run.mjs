@@ -26,8 +26,8 @@ const { MOODS, SFX_IDS } = await import('../engine/audio.js');
 const { STYLES, STYLE_MAP, COLLECTIONS, getStyle } = await import('../styles/index.js');
 
 const has = (bin, arg = '-version') => { const r = spawnSync(bin, [arg], { stdio: 'ignore' }); return !r.error && r.status === 0; };
-let chromium = null;
-if (!process.env.XV_SKIP_E2E) { try { ({ chromium } = await import('../tools/pw.mjs')); } catch { chromium = null; } }
+let chromium = null, GL_ARGS = [];
+if (!process.env.XV_SKIP_E2E) { try { ({ chromium, GL_ARGS } = await import('../tools/pw.mjs')); } catch { chromium = null; } }
 const HAVE_FFMPEG = has('ffmpeg') && has('ffprobe');
 const SKIP_E2E = process.env.XV_SKIP_E2E ? 'XV_SKIP_E2E is set' : !chromium ? 'Playwright is not installed' : false;
 
@@ -390,7 +390,7 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
   before(async () => {
     const { startServer } = await import('../tools/serve.mjs');
     srv = await startServer(0);
-    browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
+    browser = await chromium.launch({ args: GL_ARGS });
   });
   after(async () => { await browser?.close(); srv?.server.close(); });
 
