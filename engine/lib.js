@@ -129,7 +129,12 @@ export const FONTS = {
   marker: '"Permanent Marker", "Manrope", sans-serif',
 };
 /** font(800, 64) -> '800 64px Inter...'; font(400, 20, 'mono') */
-export const font = (weight = 600, size = 32, family = 'sans') => `${weight} ${Math.max(1, size)}px ${FONTS[family] || family}`;
+export const font = (weight = 600, size = 32, family = 'sans') => `${weight} ${Math.max(1, size)}px ${(brandFont && PLAIN.has(family) && FONTS[brandFont]) || FONTS[family] || family}`;
+// A brand font takes the place of the plain text families. Display, code and marker lettering is part of a style's look and stays.
+const PLAIN = new Set(['sans', 'round', 'grotesk']);
+let brandFont = null;
+/** Run fn (synchronously) with the plain text families swapped for a brand font: a key of FONTS, or '' for none. */
+export function withFont(family, fn) { const was = brandFont; brandFont = family || null; try { return fn(); } finally { brandFont = was; } }
 
 // ---------- text ----------
 /** Largest font size (<= max, >= min) so `text` fits in maxW on one line. */
@@ -441,7 +446,7 @@ export default {
   TAU, clamp, lerp, invLerp, remap, smoothstep, fract, pingpong, ease, seg, window01, spring, stagger,
   rng, hashString, noise1, noise2, fbm, wobble,
   hexToRgb, rgbToHex, rgba, mixColor, shade, luminance, onColor,
-  FONTS, font, fitText, wrapLines, fitParagraph, balanceLines, text, typewriter, countUp,
+  FONTS, font, withFont, fitText, wrapLines, fitParagraph, balanceLines, text, typewriter, countUp,
   roundRect, fillRoundRect, circle, ring, arrow, polyline, smoothPath, star, polygon, sketchLine,
   linearBg, radialGlow, vignette, grain, scanlines, halftone, paper,
   makeCanvas, camera2d, shake, safeArea, grid,

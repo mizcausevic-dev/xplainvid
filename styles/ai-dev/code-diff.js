@@ -91,7 +91,7 @@ export default {
     // which line the camera dives into
     let focusIdx = nAdd ? nCtx + nDel + clamp(Math.round(p.focus || 1) - 1, 0, nAdd - 1) : nDel ? nCtx : Math.max(0, nCtx - 1);
     const note2Idx = nDel ? nCtx : (nCtx ? 0 : -1);
-    const startNo = 38 + (lib.hashString(p.file || 'x') % 140);
+    const startNo = 1; // an excerpt: the real line numbers are not known, so none are claimed
 
     // ---------- timeline ----------
     const T = { in: 0, ctx: 0.45, del: 3.0, add: 4.5, zoomIn: [6.5, 7.7], note: 7.5, note2: 8.7, zoomOut: [10.1, 11.1], impact: 10.7, merged: 11.6 };
@@ -475,7 +475,7 @@ export default {
         const cw = 150;
         fillRoundRect(g, hx + 54, hy, cw, 40, 20, rgba(chipC, 0.16), rgba(chipC, 0.6), 1.5);
         icon.merge(g, hx + 78, hy + 20, 20, chipC);
-        text(g, `#${1000 + (lib.hashString(p.title || 'a') % 9000)}`, hx + 98, hy + 21, { size: 20, weight: 700, family: 'mono', color: chipC, baseline: 'middle' });
+        text(g, 'diff', hx + 98, hy + 21, { size: 20, weight: 700, family: 'mono', color: chipC, baseline: 'middle' });
         // diff stat pill
         const dx = hx + 54 + cw + 14;
         fillRoundRect(g, dx, hy, 128, 40, 20, 'rgba(255,255,255,.06)');

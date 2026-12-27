@@ -772,6 +772,7 @@ function fieldControl(f, value, idx) {
   const label = el('label', { for: id }, el('span', { text: str(f.label, 60) || f.key }));
   const wrap = el('div', { class: 'field' });
   const type = f.type || 'text';
+  if (type === 'image') { wrap.append(el('span', { class: 'label', text: str(f.label, 60) }), el('p', { class: 'hint', text: 'Open this style in Studio to put your own screenshot here.' })); return wrap; }
   if (type === 'bool') {
     const cb = el('input', { type: 'checkbox', id, role: 'switch' }); cb.checked = !!value;
     cb.addEventListener('change', () => setEdit(f.key, cb.checked));

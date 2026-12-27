@@ -28,9 +28,15 @@ const { MOODS, SFX_IDS } = await import('../engine/audio.js');
 const { STYLES, STYLE_MAP, COLLECTIONS, getStyle } = await import('../styles/index.js');
 const { INTENTS, STYLE_INTENTS } = await import('../styles/intents.js');
 const { CAPTION_KEY, contentFields, fieldState, sampleFields, sampleReport } = await import('../engine/provenance.js');
-const { planScript, derivedOrigin, aiPrompt, jsonFromReply } = await import('../engine/script.js');
+const { planScript, scenesFromPlan, derivedOrigin, aiPrompt, jsonFromReply } = await import('../engine/script.js');
 const { PRESETS, TEMPLATES } = await import('../app/presets.js');
 const { SCRIPTS } = await import('./scripts.mjs');
+const { planRelease } = await import('../engine/release.js');
+const { applyBrand, cleanKit, logoPlace } = await import('../engine/brand.js');
+const { readHeader } = await import('../engine/images.js');
+const { toSrt } = await import('../engine/srt.js');
+const { crc32, zip } = await import('../engine/zip.js');
+const { RELEASES } = await import('./releases.mjs');
 
 const has = (bin, arg = '-version') => { const r = spawnSync(bin, [arg], { stdio: 'ignore' }); return !r.error && r.status === 0; };
 let chromium = null, GL_ARGS = [];
@@ -265,9 +271,128 @@ describe('payload + project sanitizing (hostile input)', () => {
   });
 });
 
+// ------------------------------------------------------------------------------------------------ release notes to video
+describe('release notes to video', () => {
+  const strings = (payload) => Object.values(payload).flat().filter((v) => typeof v === 'string' && v.trim());
+  for (const f of RELEASES) {
+    it(`${f.id}: reads what the notes say and nothing else`, () => {
+      const { release: r, plan } = planRelease(f.text, f.over), w = f.want;
+      assert.deepEqual([r.name, r.version, r.url], [w.name, w.version, w.url]);
+      assert.equal(plan[0].beat, 'hook'); assert.equal(plan.at(-1).beat, 'cta'); assert.ok(plan.length >= 3 && plan.length <= 6, `${plan.length} scenes`);
+      assert.equal({ change2: 'change', code: 'code', command: 'command' }[plan.at(-2).beat] || '', w.moment);
+      const picked = plan.map((l) => `${l.text}\n${strings(l.options[0].payload).join('\n')}`).join('\n'), every = plan.map((l) => `${l.text}\n${l.options.flatMap((o) => strings(o.payload)).join('\n')}`).join('\n');
+      for (const x of w.has) assert.ok(picked.includes(x), `"${x}" is missing from:\n${picked}`);
+      for (const x of w.not) assert.ok(!every.includes(x), `"${x}" leaked into:\n${every}`);
+      // every word on screen was in the notes, was typed by the user, or is one of a few joining words
+      const own = new Set(`new in this what is out get read the release notes at before after a ${f.text} ${Object.values(f.over || {}).join(' ')}`.toLowerCase().match(/[\p{L}\p{N}]+/gu));
+      for (const l of plan) for (const o of l.options) for (const v of strings(o.payload)) {
+        for (const word of v.toLowerCase().replace(/\S*…/g, ' ').match(/[\p{L}\p{N}]+/gu) || []) assert.ok(own.has(word), `${o.style}: "${word}" (in "${v}") is not in the notes`);
+      }
+      const project = validateProject({ version: 1, scenes: scenesFromPlan(plan) });
+      assert.deepEqual(project.errors, []); assert.deepEqual(sampleReport(project.project), []);
+      for (const s of project.project.scenes) { const st = STYLE_MAP[s.style]; for (const fd of contentFields(st)) { const d = [st.defaults[fd.key]].flat().map(String).filter(Boolean), v = [s.payload[fd.key]].flat().map(String); if (fd.type !== 'number') for (const x of d) assert.ok(!v.includes(x), `${st.id}.${fd.key} shows the demo value "${x}"`); } }
+    });
+  }
+  it('no style that notes can pick makes up a number of its own', () => {
+    const used = new Set(RELEASES.flatMap((f) => planRelease(f.text, f.over).plan.flatMap((l) => l.options.map((o) => o.style)))); assert.ok(used.has('code-diff'));
+    for (const id of used) assert.doesNotMatch(readFileSync(join(ROOT, 'styles', STYLE_MAP[id].collection, `${id}.js`), 'utf8'), /text\(g, `[^`]*(hashString|\.int\()/, id);
+  });
+  it('says what is missing, and makes nothing from nothing', () => {
+    assert.equal(planRelease('').plan.length, 0); assert.match(planRelease('  \n').missing[0], /No changes/);
+    const m = planRelease('- One small thing').missing.join(' '); assert.match(m, /product name/); assert.match(m, /version/); assert.match(m, /link/i);
+    for (const junk of [null, undefined, 42, {}, '#'.repeat(70000), '- '.repeat(40000), '```'.repeat(999), '['.repeat(30000), '!['.repeat(30000), '<!--'.repeat(15000), '[a]('.repeat(15000), '1 '.repeat(30000), '**'.repeat(30000), '<'.repeat(60000)]) { const t = performance.now(); planRelease(junk); assert.ok(performance.now() - t < 1500, `slow on ${String(junk).slice(0, 6)}`); }
+  });
+  it('a tag that is written differently from the title does not double the version', () => {
+    assert.equal(planRelease('# Lumen 3.0\n- Faster', { version: 'v3.0.0' }).release.name, 'Lumen');
+  });
+});
+
+describe('brand kit', () => {
+  const kit = cleanKit({ name: 'Lumen', url: 'https://lumen.example/', cta: 'Update today', accent: '#0B5CFF', accent2: '#112233', font: 'round', logo: 'img-0123456789abcdef' });
+  it('keeps only what a kit may hold', () => {
+    assert.equal(kit.url, 'lumen.example'); assert.equal(kit.accent, '#0b5cff');
+    for (const bad of [null, [], 'x', 3, {}, { hello: 1 }, JSON.parse('{"__proto__":{"name":"x"}}')]) assert.equal(cleanKit(bad), null);
+    const odd = cleanKit({ name: 'x'.repeat(99), accent: 'red;background:url(//evil)', font: 'constructor', logo: 'data:text/html,hi', plate: '__proto__' });
+    assert.deepEqual([odd.name.length, odd.accent, odd.font, odd.logo, odd.plate], [28, '', '', '', 'auto']);
+    const p = validateProject({ scenes: [{ style: 'laptop-reveal', payload: { image: 'https://evil.example/x.png' } }], brand: { ...kit, evil: 1, font: 'Comic' } }).project;
+    assert.equal(p.scenes[0].payload.image, ''); assert.deepEqual(Object.keys(p.brand).sort(), ['accent', 'accent2', 'font', 'logo', 'plate', 'showLogo']); assert.equal(p.brand.font, '');
+  });
+  it('changes every scene, keeps the original, and stays readable on every style', () => {
+    const lum = (c) => lib.luminance(c), contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    for (const accent of ['#0b5cff', '#000000', '#ffffff', '#ffe600', '#101030']) {
+      const project = validateProject({ scenes: STYLES.slice(0, 30).map((s) => ({ style: s.id })) }).project, was = JSON.stringify(project), next = applyBrand(project, { ...kit, accent });
+      assert.equal(JSON.stringify(project), was, 'the original project must not change');
+      next.scenes.forEach((s, i) => {
+        const st = STYLE_MAP[s.style], key = ['accent', 'colorA', 'curve'].find((k) => k in s.payload);
+        assert.notDeepEqual(s.payload, project.scenes[i].payload, st.id); assert.ok(contrast(s.payload[key], st.palette[0]) >= 2.99, `${st.id}: ${s.payload[key]} on ${st.palette[0]}`);
+      });
+      assert.deepEqual(validateProject(next).project, next, 'a branded project is a valid project');
+      const laptop = next.scenes.find((s) => s.style === 'laptop-reveal'); assert.deepEqual([laptop.payload.title, laptop.payload.cta], ['Lumen', 'Update today']);
+    }
+  });
+  it('puts the logo only where a style never has text', () => {
+    let none = [];
+    for (const s of STYLES) for (const [aspect, [W, H]] of Object.entries(ASPECTS)) for (const img of [{ w: 600, h: 180, alpha: true }, { w: 100, h: 400, alpha: false }, { w: 1600, h: 100, alpha: true }]) for (const caption of ['', 'Quietly, seventeen zebras jumped past nine foggy harbors before breakfast']) {
+      const lift = captionPlan(s, { payload: s.defaults, caption }, { enabled: true, style: 'bold', position: 'bottom' }, aspect, W, H, true), at = logoPlace(s.id, aspect, W, img, lift);
+      if (!at) { none.push(s.id); continue; }
+      const free = CAPTION_ZONES[s.id][aspect][at.corner] * (lift?.scale ?? 1) - (lift?.shift ?? 0);
+      assert.ok(at.x >= 0 && at.y >= 0 && at.x + at.w <= W && at.y + at.h <= free, `${s.id} ${aspect}: logo ends at ${at.y + at.h}, text may start at ${free}`);
+    }
+    none = [...new Set(none)].sort(); assert.deepEqual(none, ['glass-panels', 'launch-countdown', 'redacted-dossier'], 'Studio says which scenes have no logo; glass-panels only when square with a caption');
+  });
+  it('the brand font replaces plain text only, and only while drawing', () => {
+    assert.match(lib.withFont('round', () => lib.font(700, 20, 'sans')), /Manrope/); assert.match(lib.withFont('round', () => lib.font(700, 20, 'condensed')), /Anton/);
+    assert.throws(() => lib.withFont('round', () => { throw new Error('x'); })); assert.match(lib.font(700, 20, 'sans'), /"Inter"/);
+  });
+});
+
+describe('pictures, subtitles and zip', () => {
+  const bytes = (...parts) => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : p)));
+  const pad = Array(40).fill(0), be = (n) => [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+  it('reads type and size from the bytes, never from the name', () => {
+    const png = (w, h) => bytes([137, 80, 78, 71, 13, 10, 26, 10], be(13), 'IHDR', be(w), be(h), pad);
+    assert.deepEqual(readHeader(png(640, 480)), { type: 'image/png', w: 640, h: 480 });
+    assert.deepEqual(readHeader(bytes([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xc0, 0, 11, 8, 1, 0xe0, 2, 0x80], pad)), { type: 'image/jpeg', w: 640, h: 480 });
+    assert.deepEqual(readHeader(bytes('RIFF', be(0), 'WEBPVP8X', be(0), be(0), [0x7f, 2, 0, 0xdf, 1, 0], pad)), { type: 'image/webp', w: 640, h: 480 });
+    for (const bad of ['<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>'.padEnd(80), 'GIF89a'.padEnd(80), '%PDF-1.7'.padEnd(80), '<html>'.padEnd(80), '']) assert.equal(readHeader(bytes(bad)), null, bad.slice(0, 6));
+  });
+  it('writes .srt with rising times and no broken cues', () => {
+    const p = validateProject({ scenes: [{ style: 'liquid-glass', duration: 8, caption: 'One --> two\n\n3\n00:00:00,000 --> 00:00:01,000 and a long tail of words that needs more than one part to fit on the screen at once, said slowly' }, { style: 'liquid-glass', duration: 5 }, { style: 'liquid-glass', duration: 6, caption: 'Čaj je gotov.' }] }).project;
+    const cues = toSrt(p).trim().split('\n\n'), sec = (s) => { const [h, m, x] = s.split(':'); return h * 3600 + m * 60 + Number(x.replace(',', '.')); }; let last = 0;
+    cues.forEach((c, i) => { const [n, time, ...text] = c.split('\n'), m = /^(\d\d:\d\d:\d\d,\d{3}) --> (\d\d:\d\d:\d\d,\d{3})$/.exec(time); assert.equal(Number(n), i + 1); assert.ok(m, time); assert.ok(sec(m[1]) >= last && sec(m[2]) > sec(m[1])); last = sec(m[2]); assert.ok(text.length >= 1 && text.length <= 2 && text.every((t) => t && t.length <= 42 && !t.includes('-->')), c); });
+    assert.ok(cues.length >= 3 && last <= 19); assert.match(cues.at(-1), /00:00:13,120[\s\S]*Čaj/);
+    assert.equal(toSrt(validateProject({ scenes: [{ style: 'liquid-glass' }] }).project), '');
+  });
+  it('writes a zip with correct sums', async () => {
+    assert.equal(crc32(bytes('123456789')), 0xcbf43926);
+    const b = new Uint8Array(await (await zip([{ name: 'a.txt', blob: new Blob(['hello']) }, { name: 'č.srt', blob: new Blob(['x']) }])).arrayBuffer()), v = new DataView(b.buffer), end = b.length - 22;
+    assert.equal(v.getUint32(end, true), 0x06054b50); assert.equal(v.getUint16(end + 10, true), 2); const at = v.getUint32(end + 16, true); assert.equal(v.getUint32(at, true), 0x02014b50); assert.equal(at + v.getUint32(end + 12, true), end);
+  });
+});
+
+describe('GitHub Action', () => {
+  const action = readFileSync(join(ROOT, 'action.yml'), 'utf8'), flow = readFileSync(join(ROOT, '.github/workflows/release-video.yml'), 'utf8');
+  it('pins every action, asks for nothing but reading, and never puts notes into a command', () => {
+    const uses = [...`${action}\n${flow}`.matchAll(/^\s*uses:\s*(\S+)/gm)].map((m) => m[1]).filter((u) => u !== './'); assert.equal(uses.length, 3);
+    for (const u of uses) assert.match(u, /^actions\/[\w-]+@[0-9a-f]{40}$/);
+    assert.match(flow, /permissions:\n  contents: read\n\n/); assert.doesNotMatch(flow, /write|secrets\.|pull_request_target/); assert.match(flow, /persist-credentials: false/); assert.doesNotMatch(action, /\$\{\{\s*(secrets\.|github\.token)/);
+    for (const [, run] of action.matchAll(/\n      run: \|\n((?:        .*\n|\n)+)/g)) assert.doesNotMatch(run, /\$\{\{/, 'an expression inside a script would run whatever the notes say');
+    assert.match(action, /--strict/); assert.match(action, /playwright@\d+\.\d+\.\d+/);
+  });
+  const rel = (args, input) => spawnSync(process.execPath, [join(ROOT, 'tools/release.mjs'), ...args], { encoding: 'utf8', input });
+  it('the command plans a release from standard input, and --strict refuses thin notes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'xv-rel-'));
+    try {
+      const ok = rel(['--notes', '-', '--title', 'Relay "; touch pwned #', '--tag', 'v1.9.0', '--repo', 'https://github.com/acme/relay', '--out-dir', dir, '--strict', '--plan'], '- Webhooks for every workspace\n- $(touch pwned)');
+      assert.equal(ok.status, 0, ok.stderr); const p = validateProject(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'))); assert.deepEqual(p.errors, []); assert.ok(p.project.scenes.length >= 3); assert.match(readFileSync(join(dir, 'captions.srt'), 'utf8'), /v1\.9\.0/); assert.ok(!existsSync(join(ROOT, 'pwned')) && !existsSync('pwned'));
+      for (const [args, input] of [[['--strict'], '- a thing changed'], [[], '   '], [['--shapes', '4:3'], '- x'], [['--repo', 'javascript:alert(1)'], '- x'], [['--bogus'], '- x'], [['--brand', join(ROOT, 'package.json')], '- x']]) { const r = rel(['--notes', '-', '--out-dir', dir, '--plan', ...args], input); assert.equal(r.status, 2, `${args} ${r.stderr}`); assert.match(r.stderr, /error:/); }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
 // ------------------------------------------------------------------------------------------------ registry contract
 describe('style registry contract', () => {
-  const FIELD_TYPES = ['text', 'number', 'list', 'color', 'select', 'bool'];
+  const FIELD_TYPES = ['text', 'number', 'list', 'color', 'select', 'bool', 'image'];
   const BANNED = ['Math.random', 'Date.now', 'new Date(', 'performance.now', 'requestAnimationFrame', 'setTimeout', 'setInterval', 'fetch(', 'XMLHttpRequest', 'innerHTML', 'eval(', 'new Function'];
   it('has styles in every collection and unique ids', () => {
     assert.ok(STYLES.length >= 8, `${STYLES.length} styles`);
@@ -309,6 +434,7 @@ describe('style registry contract', () => {
         if (f.type === 'color') assert.match(d, /^#[0-9a-f]{6}$/i, `${f.key} default`);
         if (f.type === 'select') { assert.ok(Array.isArray(f.options) && f.options.length, `${f.key} options`); assert.ok(f.options.some((o) => (o.value ?? o) === d), `${f.key} default not an option`); }
         if (f.type === 'bool') assert.equal(typeof d, 'boolean', `${f.key} default`);
+        if (f.type === 'image') assert.equal(d, '', `${f.key}: a style ships without a picture`);
       }
       // defaults survive sanitizing unchanged (they respect every max / maxLen / range)
       assert.deepEqual(resolvePayload(s, s.defaults), s.defaults);
@@ -469,9 +595,9 @@ describe('captions and pace', () => {
     assert.equal(validateProject({ scenes: [], captions: { repeats: 'show' } }).project.captions.repeats, 'show');
   });
   it('every style has measured caption room in every shape, and the plan always clears it', () => {
-    for (const st of STYLES) for (const [aspect, [W, H]] of Object.entries(ASPECTS)) for (const style of ['bold', 'minimal', 'karaoke']) {
+    for (const logo of [false, true]) for (const st of STYLES) for (const [aspect, [W, H]] of Object.entries(ASPECTS)) for (const style of ['bold', 'minimal', 'karaoke']) {
       const z = CAPTION_ZONES[st.id]?.[aspect]; assert.ok(z, `${st.id} ${aspect} is not in styles/caption-zones.js: run node tools/caption-zones.mjs`);
-      const p = captionPlan(st, { payload: st.defaults, caption: 'Zebras' }, { ...caps, style }, aspect, W, H), textEnd = (H - (p.band ? z.banded : z.free)) * p.scale - p.shift;
+      const p = captionPlan(st, { payload: st.defaults, caption: 'Zebras' }, { ...caps, style }, aspect, W, H, logo), textEnd = (H - (p.band ? z.banded : z.free)) * p.scale - p.shift;
       const top = p.bottom - (p.lines * 1.2 + 0.48) * p.size;
       assert.ok(textEnd <= top + 1, `${st.id} ${aspect} ${style}: text ends at ${textEnd}, caption starts at ${top}`);
       assert.ok(p.scale > 0.68 && p.bottom <= H * (H > W ? 0.84 : 0.97), `${st.id} ${aspect}: scale ${p.scale}`); assert.ok([0, CAPTION_BAND[aspect]].includes(p.band));
@@ -623,6 +749,46 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     if (warnings.length) console.log(`  note (${path}): ${warnings.join(', ')}`);
     return errors;
   }
+  it('Studio: release notes, brand kit and a screenshot become a video that keeps to this device', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } }), page = await ctx.newPage(), errors = [], outside = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.on('request', (r) => { if (!r.url().startsWith(srv.url) && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
+    const ready = () => page.waitForFunction(() => document.body.classList.contains('is-ready')), project = () => page.evaluate(() => structuredClone(window.XVStudio.project));
+    await page.goto(`${srv.url}/index.html`); await page.click('a[href="studio.html#release"]'); await ready();
+    const png = (w, h, text) => page.evaluate(([w, h, text]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#c21'; g.fillRect(0, 0, w * 0.6, h); g.font = '40px sans-serif'; g.fillText(text, 9, 50); return c.toDataURL('image/png').split(',')[1]; }, [w, h, text]).then((s) => Buffer.from(s, 'base64'));
+    // brand kit, from the release dialog
+    await page.click('#release-brand .link-btn'); await page.setInputFiles('#brand-logo-file', { name: 'logo.png', mimeType: 'image/png', buffer: await png(300, 90, 'Logo') }); await page.waitForSelector('#brand-body .img-thumb img');
+    await page.getByLabel('Main color hex value').fill('#0b5cff'); await page.keyboard.press('Tab'); await page.locator('#brand-body select').selectOption('round'); await page.click('#dlg-brand [data-close]');
+    await page.fill('#release-text', RELEASES[1].text); await page.fill('#release-url', 'lumen.example'); assert.equal(await page.inputValue('#release-name'), 'Lumen'); assert.equal(await page.inputValue('#release-version'), '3.0');
+    await page.click('#script-go'); await page.waitForSelector('#review-list .rv'); await page.click('#review-go');
+    let p = await project(); assert.deepEqual(p.scenes.map((s) => s.style), ['kinetic-stomp', 'swiss-grid', 'code-diff', 'laptop-reveal']); assert.equal(p.title, 'Lumen 3.0'); assert.equal(p.brand.font, 'round'); assert.match(p.brand.logo, /^img-/); assert.equal(p.scenes[1].payload.accent, '#0b5cff');
+    // a screenshot: a fake one is refused, a real one is kept as an id
+    await page.locator('#scene-list > *').nth(3).click(); const pick = page.locator('[data-field="image"] input[type=file]');
+    await pick.setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('<svg onload="alert(1)">'.padEnd(200)) }); await page.getByText('Only PNG, JPEG and WebP').waitFor(); assert.equal((await project()).scenes[3].payload.image, '');
+    await pick.setInputFiles({ name: 'anything.txt', mimeType: 'text/plain', buffer: await png(900, 600, 'Real app') }); await page.waitForSelector('[data-field="image"] img'); const id = (await project()).scenes[3].payload.image; assert.match(id, /^img-[0-9a-f]{16}$/);
+    // applying another color is one undo
+    const before = await project(); await page.evaluate(() => document.querySelector('[data-act="brand"]').click()); await page.getByLabel('Main color hex value').fill('#d01060'); await page.keyboard.press('Tab'); await page.click('#brand-apply');
+    assert.ok((await project()).scenes.every((s, i) => s.payload.accent !== before.scenes[i].payload.accent)); await page.click('#btn-undo'); assert.deepEqual(await project(), before);
+    // share links leave pictures out and say so; project files hold them
+    await page.evaluate(() => document.querySelector('[data-act="share"]').click()); assert.match(await page.textContent('#share-images'), /2 pictures are not in this link/);
+    const link = await page.inputValue('#share-url'), shared = JSON.stringify(decodePayload(link.split('#project=')[1])); assert.ok(!/img-|data:image/.test(shared)); assert.ok(shared.includes('Instant search')); await page.click('#dlg-share [data-close]');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => document.querySelector('[data-act="save"]').click())]), file = JSON.parse(readFileSync(await dl.path(), 'utf8')); assert.deepEqual(Object.keys(file.images).sort(), [id, p.brand.logo].sort());
+    // still there after a reload, and in a fresh browser from the file alone
+    await page.waitForTimeout(700); await page.goto(`${srv.url}/studio.html`); await ready(); await page.locator('#scene-list > *').nth(3).click(); await page.waitForSelector('[data-field="image"] img');
+    const other = await browser.newContext(), page2 = await other.newPage(); await page2.goto(`${srv.url}/studio.html`); await page2.waitForFunction(() => document.body.classList.contains('is-ready'));
+    await page2.setInputFiles('#file-json', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) }); await page2.waitForSelector('#scene-list > :nth-child(4)');
+    assert.ok(await page2.evaluate(async () => { const { getImage } = await import('./engine/images.js'), q = window.XVStudio.project; return !!getImage(q.scenes[3].payload.image) && !!getImage(q.brand.logo); }), 'pictures come back from the project file'); await other.close();
+    assert.deepEqual(errors, []); assert.deepEqual(outside, []); await ctx.close();
+  });
+  it('Studio: "Export all formats" gives three videos, a thumbnail and captions', async () => {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
+    const pr = { version: 1, title: 'Tiny', scenes: [{ style: 'liquid-glass', payload: { kicker: '', title: 'Tiny 1.0', sub: '', label: '' }, duration: 2, caption: 'Tiny is out.' }] };
+    await page.goto(`${srv.url}/studio.html#project=${encodePayload(pr)}`); await page.waitForFunction(() => document.body.classList.contains('is-ready'));
+    await page.click('#btn-export'); await page.waitForFunction(() => document.querySelector('#exp-go') && !/Checking/.test(document.querySelector('#format-card').textContent));
+    if (await page.locator('#shapes-seg [data-all="1"]').isDisabled()) { console.log('  note: this browser cannot encode MP4, export not checked'); await page.close(); return; }
+    await page.click('#shapes-seg [data-all="1"]'); await page.click('#res-seg [data-res="720"]'); await page.click('#fps-seg [data-fps="24"]'); await page.click('#exp-go'); await page.waitForSelector('#export-done:not([hidden])', { timeout: 120000 });
+    assert.deepEqual(await page.locator('#exp-files li span').allTextContents(), ['tiny-720p-16x9.mp4', 'tiny-thumbnail.png', 'tiny-720p-9x16.mp4', 'tiny-720p-1x1.mp4', 'tiny.srt']);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exp-go')]), b = readFileSync(await dl.path()); assert.equal(dl.suggestedFilename(), 'tiny-all-formats.zip'); assert.equal(b.readUInt16LE(b.length - 12), 5); assert.ok(b.includes('ftyp')); await page.close();
+  });
   it('index.html (gallery)', async () => {
     const errs = await visit('index.html', 3000, async (page) => {
       // open the first card's preview modal through the deep link and let it play

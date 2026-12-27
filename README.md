@@ -72,6 +72,58 @@ where precision, editability and repeatability matter more. That is what XplainV
   8 languages; the Studio and Thumbnail Maker are English-only for now.
 - **Tested.** Unit, sanitizer, registry-contract, browser and CLI tests, plus a per-style visual QA harness.
 
+## Release notes to video
+
+Open Studio and choose **From release notes**, or go straight to `studio.html#release`. Paste the Markdown of a release. You get:
+
+1. a hook with the product name and version,
+2. the top three changes,
+3. one code change, install command or before-and-after number, when the notes contain one,
+4. a call to action with your link.
+
+Every word on screen comes from the notes or from what you type. What the notes do not say is left out, and Studio tells you
+what was missing. It is a set of plain rules, not a language model, so read the result before you publish it.
+
+- **Brand kit.** Logo, two colors, font, product name, link and call to action, applied to every scene in one step that you
+  can undo. It stays in your browser; export it as JSON to move it. Colors are adjusted when they would be hard to read.
+- **Your own screenshots.** Laptop Reveal, Phone Orbit, Glass Panels and Bento Keynote have a picture field (PNG, JPEG or
+  WebP). Pictures are re-encoded and never uploaded. Share links leave them out and say so; a saved project file has them.
+- **Export all formats.** One ZIP with 16:9, 9:16 and 1:1 MP4s, a thumbnail and an .srt file.
+
+The same from the command line:
+
+```bash
+node tools/release.mjs --notes CHANGELOG.md --name "Your product" --url yourproduct.com --out-dir out/release --strict
+node tools/release.mjs --notes notes.md --brand brand-kit.json --plan      # only write project.json and captions.srt
+```
+
+### GitHub Action
+
+Copy this into `.github/workflows/release-video.yml` of your own repository. Publishing a release then attaches the three
+videos, the thumbnail and the captions to that workflow run, as an artifact.
+
+```yaml
+name: Release video
+on:
+  release:
+    types: [published]
+permissions: {}
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: mizcausevic-dev/xplainvid@<full commit SHA>   # pin a commit you have looked at
+        with:
+          notes: ${{ github.event.release.body }}
+          title: ${{ github.event.release.name }}
+          tag: ${{ github.event.release.tag_name }}
+          # brand: .github/brandkit.json   needs a checkout step first, see .github/workflows/release-video.yml
+```
+
+It needs no token and no secrets. Notes reach the tool through an environment variable, never as part of a command. `--strict`
+is always on: thin notes, an unreadable picture or leftover sample text stop the run instead of making a bad video.
+
 ## Quick start
 
 ### 1. Open the site

@@ -1,0 +1,84 @@
+# Turn release notes into launch videos: 16:9, 9:16 and 1:1 MP4, a thumbnail and an .srt, uploaded as a workflow artifact.
+# Needs no token and no secrets. It only reads the notes you pass in and uploads files to the run it is part of.
+# See .github/workflows/release-video.yml for a complete workflow.
+name: XplainVid release video
+description: Renders launch videos from release notes and uploads them as an artifact.
+author: Kinetic Gain LLC
+branding:
+  icon: film
+  color: purple
+
+inputs:
+  notes:
+    description: The release notes, as Markdown.
+    required: true
+  title:
+    description: The release title, for example "Lumen 3.0".
+    default: ''
+  tag:
+    description: The release tag, for example v3.0.0.
+    default: ''
+  repo:
+    description: The repository address. Used for the name and link when the notes and brand kit have none.
+    default: ${{ github.server_url }}/${{ github.repository }}
+  brand:
+    description: Path to a brand kit file in your checked out repository (Studio, Brand kit, Save file).
+    default: ''
+  cta:
+    description: Call to action for the last scene.
+    default: ''
+  scale:
+    description: 1 renders 1080p, 2 renders 4K.
+    default: '1'
+  artifact-name:
+    description: Name of the uploaded artifact.
+    default: release-video
+  retention-days:
+    description: How long GitHub keeps the files.
+    default: '30'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+
+    - name: Install ffmpeg and a browser
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; }
+        npm install --no-save --no-package-lock --ignore-scripts playwright@1.66.1
+        npx --no-install playwright install --with-deps chromium
+
+    # The notes are written by people, so they never become part of a command: they arrive as environment variables
+    # and are handed to the renderer as a file and as quoted arguments.
+    - name: Render
+      shell: bash
+      env:
+        NOTES: ${{ inputs.notes }}
+        TITLE: ${{ inputs.title }}
+        TAG: ${{ inputs.tag }}
+        REPO: ${{ inputs.repo }}
+        BRAND: ${{ inputs.brand }}
+        CTA: ${{ inputs.cta }}
+        SCALE: ${{ inputs.scale }}
+        ACTION_DIR: ${{ github.action_path }}
+        OUT: ${{ runner.temp }}/xplainvid-release
+      run: |
+        args=(--notes - --out-dir "$OUT" --repo "$REPO" --scale "$SCALE" --strict)
+        [ -n "$TITLE" ] && args+=(--title "$TITLE")
+        [ -n "$TAG" ] && args+=(--tag "$TAG")
+        [ -n "$BRAND" ] && args+=(--brand "$BRAND")
+        [ -n "$CTA" ] && args+=(--cta "$CTA")
+        printf '%s' "$NOTES" | node "$ACTION_DIR/tools/release.mjs" "${args[@]}"
+
+    - name: Upload the videos
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/xplainvid-release
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
