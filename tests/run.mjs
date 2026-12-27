@@ -37,6 +37,7 @@ const { readHeader } = await import('../engine/images.js');
 const { toSrt } = await import('../engine/srt.js');
 const { crc32, zip } = await import('../engine/zip.js');
 const { RELEASES } = await import('./releases.mjs');
+const { SAMPLES } = await import('../app/samples.js');
 
 const has = (bin, arg = '-version') => { const r = spawnSync(bin, [arg], { stdio: 'ignore' }); return !r.error && r.status === 0; };
 let chromium = null, GL_ARGS = [];
@@ -368,6 +369,17 @@ describe('pictures, subtitles and zip', () => {
     assert.equal(crc32(bytes('123456789')), 0xcbf43926);
     const b = new Uint8Array(await (await zip([{ name: 'a.txt', blob: new Blob(['hello']) }, { name: 'č.srt', blob: new Blob(['x']) }])).arrayBuffer()), v = new DataView(b.buffer), end = b.length - 22;
     assert.equal(v.getUint32(end, true), 0x06054b50); assert.equal(v.getUint16(end + 10, true), 2); const at = v.getUint32(end + 16, true); assert.equal(v.getUint32(at, true), 0x02014b50); assert.equal(at + v.getUint32(end + 12, true), end);
+  });
+});
+
+describe('finished videos on the home page', () => {
+  it('write every field themselves, fit every limit, and warn whoever remixes them', () => {
+    assert.deepEqual(SAMPLES.map((x) => x.project.aspect), ['16:9', '9:16', '1:1']);
+    for (const { id, project } of SAMPLES) {
+      const v = validateProject(project); assert.deepEqual(v.errors, [], id);
+      v.project.scenes.forEach((x, i) => { const own = project.scenes[i].payload; for (const f of contentFields(STYLE_MAP[x.style])) assert.deepEqual(x.payload[f.key], own[f.key], `${id} ${x.style}.${f.key} is missing or was cut`); assert.ok(scenePace(STYLE_MAP[x.style], x.duration).speed <= MAX_SPEED); });
+      assert.ok(sampleReport(v.project).length > 0, `${id}: our words count as sample copy in somebody else's video`);
+    }
   });
 });
 
@@ -765,7 +777,7 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } }), page = await ctx.newPage(), errors = [], outside = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.on('request', (r) => { if (!r.url().startsWith(srv.url) && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
     const ready = () => page.waitForFunction(() => document.body.classList.contains('is-ready')), project = () => page.evaluate(() => structuredClone(window.XVStudio.project));
-    await page.goto(`${srv.url}/index.html`); await page.click('a[href="studio.html#release"]'); await ready();
+    await page.goto(`${srv.url}/index.html`); await page.waitForSelector('#hero-frame.is-ready'); await page.click('#hero-clear'); await page.click('#hero-form [type=submit]'); await ready();
     const png = (w, h, text) => page.evaluate(([w, h, text]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#c21'; g.fillRect(0, 0, w * 0.6, h); g.font = '40px sans-serif'; g.fillText(text, 9, 50); return c.toDataURL('image/png').split(',')[1]; }, [w, h, text]).then((s) => Buffer.from(s, 'base64'));
     // brand kit, from the release dialog
     await page.click('#release-brand .link-btn'); await page.setInputFiles('#brand-logo-file', { name: 'logo.png', mimeType: 'image/png', buffer: await png(300, 90, 'Logo') }); await page.waitForSelector('#brand-body .img-thumb img');
@@ -833,14 +845,30 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     assert.deepEqual(errors, []);
     await ctx.close();
   });
-  it('hero launch bar and job presets open the right project in Studio', async () => {
+  it('home page: the picture is there at once, pasted notes become the preview, and Studio gets them', async () => {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 } }), errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('**/app/gallery.js*', (route) => route.abort()); await page.goto(`${srv.url}/index.html`); // even before (or without) any script
+    assert.ok(await page.evaluate(() => { const i = document.querySelector('.stage-poster'), r = i.getBoundingClientRect(); return i.complete && i.naturalWidth >= 900 && r.width > 300 && r.top < innerHeight; }), 'a still picture shows before the preview does');
+    await page.unroute('**/app/gallery.js*'); await page.goto(`${srv.url}/index.html`); await page.waitForSelector('#hero-frame.is-ready'); assert.equal(await page.isVisible('#hero-tag'), true);
+    const notes = '# Relay v1.9\n- Webhooks for every workspace\n- <img src=x onerror=alert(1)> Quieter logs';
+    await page.fill('#hero-notes', notes); await page.waitForFunction(() => document.querySelector('#hero-name').textContent === 'Relay v1.9'); assert.equal(await page.isVisible('#hero-tag'), false);
+    const json = JSON.parse(await page.textContent('#hero-json')); assert.ok(!/Lumen|onerror/.test(JSON.stringify(json))); assert.deepEqual(sampleReport(validateProject(json).project), []);
+    await page.fill('#hero-notes', '   '); await page.waitForFunction(() => /Paste your notes/.test(document.querySelector('#hero-status').textContent)); await page.fill('#hero-notes', notes);
+    await page.click('#hero-form [type=submit]'); await page.waitForFunction(() => window.XVStudio?.ready && document.body.classList.contains('is-ready')); assert.equal(await page.inputValue('#release-text'), notes); assert.equal(await page.inputValue('#release-name'), 'Relay');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('xv.notes')), null); assert.deepEqual(errors, []); await page.close();
+  });
+  it('home page: finished videos play one at a time and open in Studio, and the library starts with eight', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } }), errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.card:not([hidden])');
+    assert.equal(await page.locator('.card:not([hidden])').count(), 8); assert.ok(await page.evaluate(() => document.documentElement.scrollHeight) < 11000, 'the phone page stays short'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    for (const id of ['launch', 'fix']) { await page.click(`.show[data-id="${id}"] .show-play`); await page.waitForSelector(`.show[data-id="${id}"].is-live`); assert.equal(await page.locator('.show canvas').count(), 1); }
+    await page.click('.show[data-id="fix"] .show-play'); assert.equal(await page.locator('.show canvas').count(), 0);
+    await page.click('#show-all-btn'); assert.equal(await page.locator('.card:not([hidden])').count(), STYLES.length); assert.equal(await page.isVisible('#show-all'), false);
+    await page.click('.show[data-id="privacy"] a'); await page.waitForFunction(() => window.XVStudio?.ready); assert.equal(await page.inputValue('#doc-title'), 'What stays on your device'); assert.deepEqual(errors, []); await page.close();
+  });
+  it('job presets open the right project in Studio', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
     await page.addInitScript(() => { window.seen = []; addEventListener('xplainvid:event', (e) => window.seen.push(e.detail.name)); });
-    await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.hero-tab');
-    await page.click('.hero-tab:nth-child(2)');
-    const name = await page.textContent('#hero-name');
-    await page.click('#launch-style'); await page.waitForFunction(() => window.XVStudio?.ready);
-    assert.equal(getStyle(await page.evaluate(() => window.XVStudio.project.scenes[0].style)).title, name);
     await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.job');
     assert.equal(await page.locator('.job').count(), 4);
     const href = await page.locator('.job').nth(1).getAttribute('href');
@@ -866,12 +894,12 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     assert.deepEqual(errors, []);
     await page.close();
   });
-  it('hero: props panel shows the running style, sound toggles on and off', async () => {
+  it('hero: the JSON is the project on screen, sound toggles on and off', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
     await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.hero-tab');
     await page.click('#hero-props-toggle');
     const json = JSON.parse(await page.textContent('#hero-json'));
-    assert.equal(STYLE_MAP[json.scenes[0].style]?.title ?? getStyle(json.scenes[0].style).title, await page.textContent('#hero-name'));
+    assert.equal(json.title, await page.textContent('#hero-name')); assert.equal(json.scenes.length, await page.locator('.hero-tab').count());
     await page.click('#hero-sound'); await page.waitForSelector('#hero-sound[aria-pressed="true"]');
     await page.click('#hero-sound'); await page.waitForSelector('#hero-sound[aria-pressed="false"]');
     await page.close();
@@ -888,7 +916,7 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     });
     await new Promise((ok) => host.listen(0, '127.0.0.1', ok));
     const page = await browser.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));
-    const label = async () => { await page.goto(`http://127.0.0.1:${host.address().port}/index.html`); await page.waitForSelector('.card[data-id]'); return (await page.locator('#act-export').textContent()).trim(); };
+    const label = async () => { await page.goto(`http://127.0.0.1:${host.address().port}/index.html`); await page.waitForSelector('.card[data-id]:not([hidden])'); return (await page.locator('#act-export').textContent()).trim(); };
     const release = (from, to) => { const f = join(site, 'app/i18n.js'), s = readFileSync(f, 'utf8'); assert.ok(s.includes(from)); writeFileSync(f, s.replace(from, to)); };
     const stamp = () => assert.equal(spawnSync(process.execPath, [join(site, 'tools/catalog.mjs')], { encoding: 'utf8' }).status, 0);
     try {
@@ -956,8 +984,8 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
       await page.click('#act-export');
       assert.equal(await page.locator('#pv-export-anyway').isVisible(), true); assert.match(await page.locator('#pv-export-label').innerText(), /^\d+ fields/);
       await page.click('#pv-export-cancel'); assert.equal(await page.locator('#pv-export').isVisible(), false);
-      assert.equal(await page.evaluate(() => document.querySelector('#hero-frame').classList.contains('is-loading')), true, 'the hero is not drawn behind the open preview');
-      await page.click('#pv-close'); await page.waitForFunction(() => !document.querySelector('#hero-frame').classList.contains('is-loading'), null, { timeout: 25000 }); // it appears once the preview closes
+      assert.equal(await page.evaluate(() => !document.querySelector('#hero-frame').classList.contains('is-ready')), true, 'the hero is not drawn behind the open preview');
+      await page.click('#pv-close'); await page.waitForFunction(() => document.querySelector('#hero-frame').classList.contains('is-ready'), null, { timeout: 25000 }); // it appears once the preview closes
     });
     assert.deepEqual(errs, []);
   });

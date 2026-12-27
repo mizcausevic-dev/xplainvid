@@ -243,5 +243,11 @@
     }
   },
   "count": 48,
-  "cover": "67bff4c5abd566b7"
+  "cover": "fa7eeaa21a87fec8",
+  "pages": {
+    "hero": "87362f403d423500",
+    "sample-launch": "d59345a4df1cf17a",
+    "sample-fix": "be536b2264bbae55",
+    "sample-privacy": "97ebd7c663936ab7"
+  }
 }

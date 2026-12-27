@@ -1378,6 +1378,8 @@ async function boot() {
   window.XVStudio = { get project() { return project; }, get t() { return t; }, comp, seek, play, pause, ready: true };
   document.body.classList.add('is-ready');
   if (openOnStart) openScript(openOnStart);
+  let notes = ''; try { notes = sessionStorage.getItem('xv.notes') || ''; sessionStorage.removeItem('xv.notes'); } catch { /* storage is off */ }
+  if (openOnStart === 'release' && notes) { $('release-text').value = notes.slice(0, 60000); updateReleaseStats(); } // pasted on the home page
   if (lost.length) toast(`${lost.length === 1 ? 'A picture' : `${lost.length} pictures`} from last time could not be found in this browser. Add ${lost.length === 1 ? 'it' : 'them'} again, or open your project file.`, { tone: 'error', timeout: 9000 });
   track('studio_opened');
   // Say what this browser cannot export before anyone spends time editing.

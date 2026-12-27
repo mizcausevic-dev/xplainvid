@@ -5,6 +5,7 @@
 //   node tools/posters.mjs --check     exit 1 (listing them) if any poster is missing or older than its sources; renders nothing
 //
 // For every registered style, renders the frame at `style.poster ?? duration * 0.6` in both aspects and writes
+//   posters/hero.webp and posters/sample-<id>.webp (the home page's first pictures, from app/samples.js)
 //   posters/<id>-16x9.webp (640x360) and posters/<id>-9x16.webp (360x640)   (canvas.toDataURL('image/webp', 0.82))
 // Frames are rendered at 2x the poster size and downsampled for crisp edges. Styles whose sources (style file,
 // collection helpers, engine) did not change since the last run are skipped (tracked in posters/manifest.json).
@@ -60,6 +61,16 @@ for (const s of targets) {
   const fresh = !force && manifest.styles[s.id]?.hash === hash && files.every(existsSync);
   if (!fresh) todo.push({ s, hash, t: Math.min(s.duration, Math.max(0, Number(s.poster ?? s.duration * 0.6))) });
 }
+// ---- the hero and the finished videos on the home page: a frame of each project
+const { HERO_NOTES, SAMPLES } = await import('../app/samples.js');
+const { planRelease } = await import('../engine/release.js');
+const { scenesFromPlan } = await import('../engine/script.js');
+const { posterTime, validateProject } = await import('../engine/compose.js');
+const heroPlan = planRelease(HERO_NOTES).plan;
+const PAGES = [{ name: 'hero', scene: 0, w: 960, project: { version: 1, title: 'Lumen 3.0', scenes: scenesFromPlan(heroPlan) } }, ...SAMPLES.map((x) => ({ name: `sample-${x.id}`, scene: 0, w: { '16:9': 960, '9:16': 540, '1:1': 720 }[x.project.aspect], project: x.project }))]
+  .map((p) => { p.project = validateProject(p.project).project; const h = createHash('sha256').update(JSON.stringify([p.w, p.scene, p.project])); for (const b of ENGINE) h.update(b); for (const s of p.project.scenes) h.update(sourceHash(STYLES.find((x) => x.id === s.style))); return { ...p, hash: h.digest('hex').slice(0, 16) }; })
+  .filter((p) => !only.length && (force || manifest.pages?.[p.name] !== p.hash || !existsSync(join(OUT, `${p.name}.webp`))));
+if (flag('--check') && PAGES.length) { console.error(`error: home page picture(s) missing or stale: ${PAGES.map((p) => p.name).join(', ')}.\nRun: node tools/posters.mjs && node tools/catalog.mjs`); process.exit(1); }
 if (flag('--check')) {
   if (todo.length) {
     console.error(`error: ${todo.length} of ${targets.length} style poster(s) are missing or stale: ${todo.map((j) => j.s.id).join(', ')}.\nRun: node tools/posters.mjs && node tools/catalog.mjs`);
@@ -108,6 +119,18 @@ try {
   for (const id of Object.keys(manifest.styles)) if (!STYLES.some((s) => s.id === id)) delete manifest.styles[id];
   manifest.count = Object.keys(manifest.styles).length;
   writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
+
+  for (const p of PAGES) {
+    const [W, H] = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080] }[p.project.aspect], h = Math.round(p.w * H / W);
+    await session.load(pages[0], p.project, Math.min(1, (p.w * OVERSAMPLE) / W));
+    const r = await pages[0].evaluate(async ([t, w, h, q]) => {
+      const err = await window.XVR.renderAt(t); if (err) return { err };
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(document.getElementById('out'), 0, 0, w, h);
+      return { url: c.toDataURL('image/webp', q) };
+    }, [posterTime(p.project, p.scene), p.w, h, QUALITY]);
+    if (r.err) { failures.push(`${p.name}: ${r.err}`); continue; }
+    writeFileSync(join(OUT, `${p.name}.webp`), Buffer.from(r.url.split(',')[1], 'base64')); (manifest.pages ||= {})[p.name] = p.hash; log(`Wrote posters/${p.name}.webp`);
+  }
 
   // ---- og-cover.png
   const coverPath = join(ROOT, 'og-cover.png');
@@ -178,11 +201,11 @@ async function drawCover({ ids, count, collections }) {
   g.fillStyle = grad; g.fillText('Vid', X + 86 + xw, 158);
   if ('letterSpacing' in g) g.letterSpacing = '-1px';
   g.fillStyle = '#f4f4f7'; g.font = '800 44px Inter';
-  g.fillText('Explainer videos', X, 270); g.fillText('from pure code.', X, 324);
+  g.fillText('Release notes in.', X, 270); g.fillText('Launch video out.', X, 324);
   if ('letterSpacing' in g) g.letterSpacing = '0px';
   g.fillStyle = 'rgba(235,235,245,0.68)'; g.font = '500 20px Inter';
-  g.fillText('Preview, edit and export MP4 in your browser.', X, 376);
-  g.fillText('Deterministic frames. No servers. $0 render bills.', X, 408);
+  g.fillText('Your words, your brand, three video shapes.', X, 376);
+  g.fillText('Free and open source. Nothing is uploaded.', X, 408);
   // chips
   const chips = [`${count} styles`, `${collections} collections`, '2D + 3D'];
   let cx = X; g.font = '600 18px "JetBrains Mono"';
