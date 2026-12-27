@@ -285,7 +285,7 @@ svg { flex: none; }
 
 /* ---------- footer ---------- */
 .site-footer { border-top: 1px solid var(--line); padding: 48px 0 28px; background: var(--bg-2); }
-.footer-grid { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 32px; }
+.footer-grid { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 32px; }
 .footer-brand p { margin: 12px 0 0; max-width: 34em; font-size: 14px; color: var(--text-2); }
 .footer-brand .credit a { color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .footer-brand .credit a:hover { color: var(--text); text-decoration-color: currentColor; }
