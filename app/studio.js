@@ -4,6 +4,9 @@ import { ASPECTS, isAspect, Stage, encodePayload, decodePayload, lib } from '../
 import { STYLES, STYLE_MAP, COLLECTIONS } from '../styles/index.js';
 import { Composer, validateProject, emptyProject, makeScene, loadStage, resolveMood, autoMood, TRANSITIONS, TRANSITION_TIME, CAPTION_STYLES, CAPTION_POSITIONS, LIMITS, FPS_OPTIONS } from '../engine/compose.js';
 import { AudioPreview, renderSoundtrack, MOODS, MOOD_INFO } from '../engine/audio.js';
+import { sampleFields, sampleReport, fieldState, contentFields, CAPTION_KEY } from '../engine/provenance.js';
+import { planScript, derivedOrigin, shorten, aiPrompt, jsonFromReply } from '../engine/script.js';
+import { TEMPLATES } from './presets.js';
 import { track } from './events.js';
 import { exportVideo, probeExport, exportCapabilities, downloadBlob, defaultBitrate } from '../engine/export.js';
 
@@ -346,6 +349,7 @@ function renderSceneList() {
       h('span', { class: 'thumb-wrap', dataset: { aspect: project.aspect } }, thumb, L[i].speed > 1.04 ? h('span', { class: 'speed', text: `${Math.round(L[i].speed * 10) / 10}×`, title: 'Plays faster to fit the scene length' }) : null),
       h('span', { class: 'info' },
         h('span', { class: 'name', text: st.title }),
+        h('span', { class: 'sample-tag', text: 'Sample content', hidden: !sampleFields(sc).length }),
         h('span', { class: 'meta', text: sceneSummary(sc, i, L[i]) }),
         h('span', { class: `cap${sc.caption ? '' : ' is-empty'}`, text: sc.caption || 'No caption' }))),
       h('div', { class: 'card-actions', role: 'group', 'aria-label': `Scene ${i + 1} actions` },
@@ -373,6 +377,7 @@ function refreshCard(i) {
   const sc = project.scenes[i], st = STYLE_MAP[sc.style];
   const thumb = card.querySelector('canvas.thumb');
   refreshThumb(thumb, st, sc.payload);
+  card.querySelector('.sample-tag').hidden = !sampleFields(sc).length;
   card.querySelector('.cap').textContent = sc.caption || 'No caption';
   card.querySelector('.cap').classList.toggle('is-empty', !sc.caption);
 }
@@ -422,10 +427,11 @@ function insertScene(style, at = sel + 1) {
 function replaceStyle(style) {
   const old = project.scenes[sel]; if (!old) return;
   const prevStyle = STYLE_MAP[old.style];
-  // carry over text that maps onto a field with the same key, or title-ish text onto the new title field
-  const carry = {};
-  for (const f of style.fields || []) if (f.type === 'text' && typeof old.payload[f.key] === 'string' && (prevStyle.fields || []).some((g) => g.key === f.key && g.type === 'text') && old.payload[f.key] !== prevStyle.defaults[f.key]) carry[f.key] = old.payload[f.key];
-  commit((p) => { p.scenes[sel] = { ...makeScene(style, { payload: carry, duration: old.duration, transition: old.transition, caption: old.caption }) }; });
+  // carry over text that maps onto a field with the same key, with its origin. Sample copy of the old style stays behind.
+  const carry = {}, origin = {}, left = new Set(sampleFields(old).map((f) => f.key));
+  for (const f of style.fields || []) if (f.type === 'text' && typeof old.payload[f.key] === 'string' && !left.has(f.key) && (prevStyle.fields || []).some((g) => g.key === f.key && g.type === 'text')) { carry[f.key] = old.payload[f.key]; if (old.origin?.[f.key]) origin[f.key] = old.origin[f.key]; }
+  if (old.origin?.[CAPTION_KEY]) origin[CAPTION_KEY] = old.origin[CAPTION_KEY];
+  commit((p) => { p.scenes[sel] = makeScene(style, { payload: carry, origin, duration: old.duration, transition: old.transition, caption: old.caption }); });
   renderInspector(); seek(sceneLocalPoster(sel), { keepPlaying: false });
   toast(`Switched to ${style.title}`, { action: { label: 'Undo', fn: undo } });
 }
@@ -552,8 +558,8 @@ function renderInspector() {
 
   // ---- content fields generated from style.fields
   const content = group('Content');
-  for (const f of st.fields || []) content.append(fieldControl(f, sc));
-  content.append(h('button', { class: 'btn btn-ghost btn-sm reset', type: 'button', onclick: () => { commit((p) => { p.scenes[sel].payload = structuredClone(st.defaults); }); renderInspector(); refreshCard(sel); toast('Content reset to the style defaults', { action: { label: 'Undo', fn: undo } }); } }, icon('undo'), 'Reset to defaults'));
+  for (const f of st.fields || []) { const el = fieldControl(f, sc); el.dataset.field = f.key; content.append(el); }
+  content.append(h('button', { class: 'btn btn-ghost btn-sm reset', type: 'button', onclick: () => { commit((p) => { p.scenes[sel].payload = structuredClone(st.defaults); delete p.scenes[sel].origin; }); renderInspector(); refreshCard(sel); toast('Content reset to the style defaults', { action: { label: 'Undo', fn: undo } }); } }, icon('undo'), 'Reset to defaults'));
   pane.append(content);
 
   // ---- timing
@@ -585,17 +591,38 @@ function renderInspector() {
   const capHint = h('p', { class: 'hint' });
   const fitBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { const d = estimateDuration(project.scenes[sel].caption); setDur(d); toast(`Scene length set to ${d} s to fit the caption`); } }, icon('fit'), 'Fit length to caption');
   const updCap = () => { const n = words(cap.value), need = n / 2.6; capHint.textContent = n ? `${n} word${n === 1 ? '' : 's'} · about ${Math.round(need * 10) / 10} s to read at 2.6 words/s` : 'Captions appear over the scene. Style and position live in the Project tab.'; fitBtn.hidden = !n || Math.abs(estimateDuration(cap.value) - project.scenes[sel].duration) < 0.6; };
-  cap.addEventListener('input', () => { commit((p) => { p.scenes[sel].caption = cap.value; }, { key: `cap:${sel}`, scope: 'payload' }); updCap(); });
+  cap.addEventListener('input', () => { commit((p) => { p.scenes[sel].caption = cap.value; setOrigin(p.scenes[sel], CAPTION_KEY, null); }, { key: `cap:${sel}`, scope: 'payload' }); updCap(); syncFieldStates(); });
   updCap();
-  pane.append(group('Caption', field('Caption text', cap, { counter: counterFor(cap, LIMITS.caption) }), capHint, fitBtn));
+  const capField = field('Caption text', cap, { counter: counterFor(cap, LIMITS.caption) }); capField.dataset.field = CAPTION_KEY;
+  pane.append(group('Caption', capField, capHint, fitBtn));
+  syncFieldStates();
 }
 let trPreviewTimer = 0;
 function previewTransition() { clearTimeout(trPreviewTimer); play(); trPreviewTimer = setTimeout(() => { if (playing) pause(); }, 1400); }
 const estimateDuration = (text) => clamp(Math.round((words(text) / 2.6 + 1.2) * 2) / 2, 3, LIMITS.maxDur);
 
+/** Mark where a value came from: 'kept', 'derived', or null to go back to comparing it with the demo copy. */
+function setOrigin(scene, key, mark) {
+  const o = { ...scene.origin }; if (mark) o[key] = mark; else delete o[key];
+  if (Object.keys(o).length) scene.origin = o; else delete scene.origin;
+}
+/** Say under each field whether it still shows sample copy, without rebuilding the inputs being typed in. */
+function syncFieldStates() {
+  const sc = project.scenes[sel]; if (!sc) return;
+  const st = STYLE_MAP[sc.style], samples = new Set(sampleFields(sc).map((f) => f.key)), content = new Set(contentFields(st).map((f) => f.key));
+  for (const el of $('pane-scene').querySelectorAll('[data-field]')) {
+    const key = el.dataset.field, f = st.fields.find((x) => x.key === key);
+    const state = samples.has(key) ? 'sample' : f && content.has(key) && fieldState(sc, f) === 'derived' ? 'derived' : '';
+    if ((el.dataset.state || '') === state) continue;
+    el.dataset.state = state; el.querySelector(':scope > .origin')?.remove();
+    if (state === 'sample') el.append(h('p', { class: 'origin' }, h('span', { text: 'Sample text' }), h('button', { type: 'button', class: 'link-btn', text: 'Keep it', 'aria-label': `Keep the sample text in ${f?.label || 'Caption'}`, onclick: () => { commit((p) => setOrigin(p.scenes[sel], key, 'kept'), { scope: 'payload' }); syncFieldStates(); } })));
+    else if (state === 'derived') el.append(h('p', { class: 'origin', text: 'From your script' }));
+  }
+}
+
 function fieldControl(f, sc) {
   const val = sc.payload[f.key];
-  const setVal = (v, scope = 'payload') => { trackEdit(sc.style); commit((p) => { p.scenes[sel].payload[f.key] = v; }, { key: `f:${sel}:${f.key}`, scope }); };
+  const setVal = (v, scope = 'payload') => { trackEdit(sc.style); commit((p) => { p.scenes[sel].payload[f.key] = v; setOrigin(p.scenes[sel], f.key, null); }, { key: `f:${sel}:${f.key}`, scope }); syncFieldStates(); };
   if (f.type === 'text') {
     const max = f.max ?? 120;
     const inp = h('input', { class: 'input', type: 'text', maxLength: max, value: String(val ?? ''), autocomplete: 'off' });
@@ -782,57 +809,7 @@ function pickStyle(st) {
 }
 
 // ------------------------------------------------------------------------------------------------ templates + script to storyboard
-const TITLE_KEYS = /^(title|headline|heading|hook|question|claim|name|label|text|statement|topic)$/i;
-function titleField(style) {
-  const texts = (style.fields || []).filter((f) => f.type === 'text');
-  return texts.find((f) => TITLE_KEYS.test(f.key)) || texts.find((f) => /title|head|hook/i.test(f.key)) || texts[0] || null;
-}
-function clip(text, max) {
-  const s = String(text || '').trim(); if (s.length <= max) return s;
-  const cut = s.slice(0, max - 1), sp = cut.lastIndexOf(' ');
-  return `${(sp > max * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,;:.-]+$/, '')}…`;
-}
-function payloadWithTitle(style, text) {
-  const f = titleField(style); if (!f || !text) return {};
-  return { [f.key]: clip(text, f.max ?? 60) };
-}
-/** Choose a style for a role: by collection preference, then tags, avoiding repeats; always falls back to something. */
-function pickFor({ cols = [], tags = [] } = {}, used) {
-  const pool = STYLES.filter((s) => !used.has(s.id));
-  const score = (s) => (cols.includes(s.collection) ? 10 - cols.indexOf(s.collection) : 0) + (s.tags || []).filter((x) => tags.includes(x)).length * 3 + (s.featured ? 1 : 0);
-  const ranked = (pool.length ? pool : STYLES).map((s, i) => [s, score(s), i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]);
-  return ranked[0]?.[0] || null;
-}
-const TEMPLATES = [
-  { id: 'launch', title: 'Product launch', blurb: 'Hook, demo, proof and a call to action.', aspect: '16:9', mood: 'uplift', icon: 'spark',
-    scenes: [
-      { want: { cols: ['launch'], tags: ['launch', 'product', 'reveal'] }, head: 'Meet Lumen', caption: 'Meet Lumen: the notebook that turns rough notes into finished docs.' },
-      { want: { cols: ['ai-dev', 'launch'], tags: ['demo', 'cli', 'ui', 'developer'] }, head: 'One command', caption: 'Install it with one command and point it at your team folder.' },
-      { want: { cols: ['maps', 'science'], tags: ['data', 'growth', 'chart', 'stats'] }, head: '3x faster drafts', caption: 'Early teams ship first drafts three times faster.' },
-      { want: { cols: ['art', 'launch'], tags: ['type', 'kinetic', 'cta', 'logo'] }, head: 'Try it free today', caption: 'Try it free today at lumen dot app.' },
-    ] },
-  { id: 'explainer', title: 'Explainer', blurb: 'Question, idea, evidence and a takeaway.', aspect: '16:9', mood: 'calm', icon: 'layers',
-    scenes: [
-      { want: { cols: ['ideas', 'shorts'], tags: ['question', 'hook', 'whiteboard'] }, head: 'Why do cities heat up?', caption: 'Why are cities several degrees hotter than the countryside around them?' },
-      { want: { cols: ['science', 'ideas'], tags: ['science', 'diagram', '3d', 'physics'] }, head: 'Asphalt stores heat', caption: 'Dark roofs and asphalt soak up sunlight all day and release it at night.' },
-      { want: { cols: ['maps', 'investigate'], tags: ['map', 'data', 'chart'] }, head: 'Up to 7°C warmer', caption: 'In some neighborhoods the difference reaches seven degrees.' },
-      { want: { cols: ['ideas', 'art'], tags: ['summary', 'takeaway', 'type'] }, head: 'Trees cool streets', caption: 'The cheapest fix is old news: trees, lighter roofs and more shade.' },
-    ] },
-  { id: 'short', title: 'Short', blurb: 'A vertical 9:16 hook built for the first 3 seconds.', aspect: '9:16', mood: 'pulse', icon: 'film',
-    scenes: [
-      { want: { cols: ['shorts'], tags: ['hook', 'vertical', 'shorts'] }, head: 'Stop scrolling', caption: 'You are making explainer videos the slow way.' },
-      { want: { cols: ['shorts', 'art'], tags: ['list', 'tips', 'kinetic'] }, head: '3 tips', caption: 'Write the script first. One idea per scene. Captions always on.' },
-      { want: { cols: ['shorts', 'launch'], tags: ['cta', 'follow', 'end'] }, head: 'Follow for more', caption: 'Follow for part two.' },
-    ] },
-];
-function buildTemplate(tpl) {
-  const used = new Set(), trs = ['fade', 'whip', 'zoom', 'slide', 'wipe'];
-  const scenes = tpl.scenes.map((s, i) => {
-    const st = pickFor(s.want, used); used.add(st.id);
-    return makeScene(st, { payload: payloadWithTitle(st, s.head), duration: Math.max(estimateDuration(s.caption), Math.min(st.duration, 10)), transition: i === 0 ? 'cut' : trs[i % trs.length], caption: s.caption });
-  });
-  return { ...emptyProject(), title: tpl.title, aspect: tpl.aspect, scenes, audio: { mood: tpl.mood, music: 0.7, sfx: 0.9, voice: 1 }, captions: { enabled: true, style: tpl.id === 'short' ? 'karaoke' : 'bold', position: 'bottom' } };
-}
+const buildTemplate = (tpl) => validateProject(tpl.project).project;
 function applyTemplate(tpl) {
   const p = buildTemplate(tpl);
   commit((pr) => { Object.assign(pr, p); }, { scope: 'all' });
@@ -843,12 +820,12 @@ function applyTemplate(tpl) {
 function renderTemplates() {
   const host = $('templates'); host.replaceChildren();
   for (const tpl of TEMPLATES) {
-    const used = new Set(), first = pickFor(tpl.scenes[0].want, used);
+    const p = buildTemplate(tpl), first = p.scenes[0];
     const cv = h('canvas', { class: 'thumb', width: 288, height: 162 });
     host.append(h('button', { type: 'button', class: 'tpl', onclick: () => applyTemplate(tpl) },
-      h('span', { class: 'thumb-wrap', dataset: { aspect: tpl.aspect } }, cv, h('span', { class: 'tpl-aspect', text: tpl.aspect })),
-      h('span', { class: 'tpl-body' }, h('span', { class: 'tpl-title' }, icon(tpl.icon), tpl.title), h('span', { class: 'tpl-blurb', text: tpl.blurb }), h('span', { class: 'tpl-meta', text: `${tpl.scenes.length} scenes · ${MOOD_INFO[tpl.mood].label} score` }))));
-    if (first) requestThumb(cv, first, payloadWithTitle(first, tpl.scenes[0].head), '16:9');
+      h('span', { class: 'thumb-wrap', dataset: { aspect: p.aspect } }, cv, h('span', { class: 'tpl-aspect', text: p.aspect })),
+      h('span', { class: 'tpl-body' }, h('span', { class: 'tpl-title' }, icon(tpl.icon), tpl.title), h('span', { class: 'tpl-blurb', text: tpl.blurb }), h('span', { class: 'tpl-meta', text: `${p.scenes.length} scenes · ${MOOD_INFO[p.audio.mood].label} score` }))));
+    requestThumb(cv, STYLE_MAP[first.style], first.payload, '16:9');
   }
 }
 function syncEmpty() {
@@ -859,57 +836,79 @@ function syncEmpty() {
   document.body.classList.toggle('is-empty', empty);
 }
 
-// script -> storyboard
-const KEYWORDS = {
-  'ai-dev': ['code', 'api', 'deploy', 'developer', 'terminal', 'agent', 'model', 'ai', 'software', 'app', 'install', 'command', 'bug'],
-  maps: ['map', 'country', 'city', 'market', 'revenue', 'growth', 'percent', '%', '$', 'sales', 'users', 'data', 'chart', 'million', 'billion'],
-  science: ['energy', 'planet', 'cell', 'atom', 'heat', 'space', 'physics', 'biology', 'chemistry', 'climate', 'water'],
-  investigate: ['evidence', 'secret', 'case', 'leak', 'timeline', 'investigation', 'record', 'files', 'suspect', 'clue'],
-  ideas: ['why', 'how', 'idea', 'think', 'learn', 'because', 'reason', 'lesson', 'imagine', 'question'],
-  launch: ['launch', 'introducing', 'new', 'meet', 'product', 'today', 'release', 'available'],
-  shorts: ['stop', 'tip', 'hack', 'follow', 'secret', 'you'],
-  art: ['feel', 'beautiful', 'design', 'motion', 'style', 'color'],
-};
-function storyboard(text) {
-  let paras = String(text || '').replace(/\r/g, '').split(/\n\s*\n/).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  if (paras.length === 1 && /\n/.test(text.trim())) paras = text.split('\n').map((s) => s.trim()).filter(Boolean);
-  paras = paras.slice(0, LIMITS.scenes);
-  const used = [], trs = ['fade', 'slide', 'wipe', 'zoom', 'whip'];
-  return paras.map((para, i) => {
-    const toks = para.toLowerCase().split(/[^a-z0-9%$]+/).filter(Boolean), set = new Set(toks);
-    const recent = new Set(used.slice(-4)), prevCol = STYLE_MAP[used[used.length - 1]]?.collection;
-    let best = null, bestScore = -1e9;
-    STYLES.forEach((s, k) => {
-      let sc = 0;
-      for (const w of KEYWORDS[s.collection] || []) if (set.has(w) || (w.length === 1 && para.includes(w))) sc += 2;
-      for (const tg of s.tags || []) if (set.has(String(tg).toLowerCase())) sc += 3;
-      if (recent.has(s.id)) sc -= 20; if (s.collection === prevCol) sc -= 2; if (used.includes(s.id)) sc -= 4;
-      if (i === 0 && (s.collection === 'launch' || s.collection === 'shorts')) sc += 1;
-      sc += ((k * 7 + i * 3) % STYLES.length) / (STYLES.length * 4); // stable tie-break that rotates through the catalog
-      if (sc > bestScore) { bestScore = sc; best = s; }
-    });
-    used.push(best.id);
-    const first = (para.match(/^.*?[.!?](?=\s|$)/) || [para])[0];
-    return makeScene(best, { payload: payloadWithTitle(best, first), duration: estimateDuration(para), transition: i === 0 ? 'cut' : trs[(i - 1) % trs.length], caption: para.slice(0, LIMITS.caption) });
-  });
+// script -> review -> storyboard. The reading and matching live in engine/script.js; this is only the dialog.
+const SCRIPT = { plan: [], picks: [] };
+const SCENE_TRANSITIONS = ['fade', 'slide', 'wipe', 'zoom', 'whip'];
+function scriptStep(step) {
+  for (const id of ['write', 'review', 'ai']) $(`script-${id}`).hidden = id !== step;
+  $('script-h').textContent = { write: 'Script to storyboard', review: 'Check what was read', ai: 'Improve with your AI' }[step];
+  $('script-sub').textContent = {
+    write: 'Paste your narration. Each paragraph becomes a scene with that paragraph as its caption.',
+    review: 'Each line, what it is doing, and the facts taken from it. Pick another look for any scene.',
+    ai: 'Your own assistant can write a richer version. Copy the prompt, paste the reply back. Nothing is sent from here.',
+  }[step];
+  $('script-back').hidden = step === 'write'; $('script-ai-open').hidden = step === 'ai';
+  $('script-go').hidden = step !== 'write'; $('review-go').hidden = step !== 'review'; $('ai-go').hidden = step !== 'ai';
 }
 function updateScriptStats() {
-  const text = $('script-text').value, scenes = storyboard(text);
-  const total = scenes.reduce((a, s) => a + s.duration, 0);
-  $('script-stats').textContent = scenes.length ? `${scenes.length} scene${scenes.length === 1 ? '' : 's'} · about ${fmtDur(total)} · ${words(text)} words` : 'Separate paragraphs with a blank line. About 2.6 words per second.';
-  $('script-go').disabled = !scenes.length;
+  const text = $('script-text').value, plan = planScript(text, LIMITS.scenes);
+  const total = plan.reduce((a, l) => a + estimateDuration(l.text), 0);
+  $('script-stats').textContent = plan.length ? `${plan.length} scene${plan.length === 1 ? '' : 's'} · about ${fmtDur(total)} · ${words(text)} words` : 'Separate paragraphs with a blank line. About 2.6 words per second.';
+  $('script-go').disabled = !plan.length; $('script-ai-open').disabled = !plan.length;
 }
-function runStoryboard() {
-  const text = $('script-text').value, scenes = storyboard(text);
-  if (!scenes.length) return;
+function reviewScript() {
+  SCRIPT.plan = planScript($('script-text').value, LIMITS.scenes); SCRIPT.picks = SCRIPT.plan.map(() => 0);
+  if (!SCRIPT.plan.length) return;
+  $('review-list').replaceChildren(...SCRIPT.plan.map(reviewRow));
+  scriptStep('review');
+  // only now are the canvases on screen, and only canvases on screen get drawn
+  $('review-list').querySelectorAll('canvas').forEach((cv, n) => { const o = SCRIPT.plan.flatMap((l) => l.options)[n]; requestThumb(cv, STYLE_MAP[o.style], o.payload, project.aspect); });
+  $('script-form').querySelector('.dlg-scroll').scrollTop = 0; $('review-go').focus();
+}
+function reviewRow(line, i) {
+  const picks = h('div', { class: 'rv-picks', role: 'group', 'aria-label': `Look for scene ${i + 1}` });
+  line.options.forEach((o, k) => {
+    const st = STYLE_MAP[o.style], cv = h('canvas', { class: 'thumb', width: 192, height: 108 });
+    picks.append(h('button', { type: 'button', class: 'rv-pick', 'aria-pressed': String(k === 0), onclick: (e) => { SCRIPT.picks[i] = k; for (const b of picks.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } },
+      h('span', { class: 'thumb-wrap', dataset: { aspect: project.aspect } }, cv), h('span', { class: 'rv-name', text: st.title })));
+  });
+  return h('li', { class: 'rv' },
+    h('p', { class: 'rv-line' }, h('span', { class: 'num', text: String(i + 1) }), h('span', { text: line.text })),
+    h('dl', { class: 'rv-facts' }, h('div', {}, h('dt', { text: 'Reads as' }), h('dd', { text: line.confidence < 0.5 ? 'Plain statement (nothing specific found, so it stays typographic)' : line.intentLabel })),
+      ...line.facts.map((f) => h('div', {}, h('dt', { text: f.label }), h('dd', { text: f.value })))),
+    picks);
+}
+function buildFromReview() {
+  const scenes = SCRIPT.plan.map((line, i) => {
+    const o = line.options[SCRIPT.picks[i]];
+    return makeScene(STYLE_MAP[o.style], { payload: o.payload, origin: derivedOrigin(o.style), duration: estimateDuration(line.text), transition: i === 0 ? 'cut' : SCENE_TRANSITIONS[(i - 1) % SCENE_TRANSITIONS.length], caption: line.text.slice(0, LIMITS.caption) });
+  });
+  addScenes(scenes, shorten(SCRIPT.plan[0].text, 60).text, 'from your script');
+}
+function addScenes(scenes, title, source) {
   const mode = new FormData($('script-form')).get('script-mode');
   const room = LIMITS.scenes - (mode === 'append' ? project.scenes.length : 0);
   const add = scenes.slice(0, Math.max(0, room));
-  const firstLine = (text.trim().match(/^.*?[.!?](?=\s|$)/) || [text.trim().split('\n')[0]])[0];
-  commit((p) => { if (mode === 'append') { if (p.scenes.length && add[0]) add[0].transition = 'fade'; p.scenes.push(...add); } else { p.scenes = add; if (p.title === 'Untitled video' || !p.title.trim()) p.title = clip(firstLine.replace(/[.!?]+$/, ''), 60); } }, { scope: 'all' });
+  if (!add.length) return toast(`A project can have up to ${LIMITS.scenes} scenes.`);
+  commit((p) => { if (mode === 'append') { if (p.scenes.length) add[0].transition = 'fade'; p.scenes.push(...add); } else { p.scenes = add; if (p.title === 'Untitled video' || !p.title.trim()) p.title = title; } }, { scope: 'all' });
   sel = mode === 'append' ? project.scenes.length - add.length : 0;
   changed('all'); seek(sceneLocalPoster(sel), { keepPlaying: false });
-  toast(`Built ${add.length} scene${add.length === 1 ? '' : 's'} from your script${add.length < scenes.length ? ` (limit ${LIMITS.scenes})` : ''}`, { action: { label: 'Undo', fn: undo } });
+  $('dlg-script').close();
+  const left = sampleReport(project).length;
+  toast(`Built ${add.length} scene${add.length === 1 ? '' : 's'} ${source}${add.length < scenes.length ? ` (limit ${LIMITS.scenes})` : ''}${left ? `. ${left} still show${left === 1 ? 's' : ''} sample content` : ''}`, { action: { label: 'Undo', fn: undo } });
+}
+function openAi() { scriptStep('ai'); $('ai-reply').value = ''; $('ai-error').hidden = true; $('ai-go').disabled = true; $('ai-copy').focus(); }
+async function copyAiPrompt() {
+  const text = aiPrompt($('script-text').value);
+  try { await navigator.clipboard.writeText(text); toast('Prompt copied. Paste it into your assistant.'); }
+  catch { const box = $('ai-prompt'); box.hidden = false; box.value = text; box.focus(); box.select(); toast('Copy the selected prompt'); }
+}
+function loadAiReply() {
+  const v = validateProject(jsonFromReply($('ai-reply').value)), err = $('ai-error');
+  if (!v.project.scenes.length) { err.textContent = `${v.errors[0] || 'No scenes found in the reply.'} Paste the whole reply, from the first { to the last }.`; err.hidden = false; return; }
+  for (const sc of v.project.scenes) delete sc.origin; // a reply cannot vouch for its own values: compare all of them with the demo copy
+  if (v.errors.length) toast(v.errors[0]);
+  addScenes(v.project.scenes, v.project.title, 'from your AI');
 }
 
 // ------------------------------------------------------------------------------------------------ dialogs + menus
@@ -940,7 +939,7 @@ function bindMenu() {
     ({ new: newProject, open: () => $('file-json').click(), save: saveJson, share: openShare, script: openScript, keys: openKeys })[b.dataset.act]?.();
   });
 }
-function openScript() { openDialog($('dlg-script')); updateScriptStats(); requestAnimationFrame(() => $('script-text').focus()); }
+function openScript() { scriptStep('write'); openDialog($('dlg-script')); updateScriptStats(); requestAnimationFrame(() => $('script-text').focus()); }
 const SHORTCUTS = [
   ['Space or K', 'Play / pause'], ['J / L', 'Back / forward 1 s'], ['← / →', 'Previous / next frame'], ['Shift + ← / →', 'Back / forward 1 s'],
   ['Home / End', 'Start / end'], ['↑ / ↓', 'Previous / next scene'], ['Alt + ↑ / ↓', 'Move selected scene'], ['N', 'Add a scene'],
@@ -1059,14 +1058,32 @@ function syncExportSetup() {
     card.append(h('p', { class: 'fmt-main warn' }, icon('warn'), h('b', { text: 'WebM, recorded in real time' })),
       h('p', { class: 'hint', text: 'This browser lacks WebCodecs, so the video is captured while it plays. Keep this tab visible. For frame-exact MP4, use a recent Chrome, Edge or Safari.' }));
   } else card.append(h('p', { class: 'fmt-main warn' }, icon('warn'), h('b', { text: 'Video export is not supported in this browser.' })));
+  const samples = syncPreflight();
   $('exp-go').disabled = !(caps.mp4 || caps.webm);
-  $('exp-go').replaceChildren(icon('film'), caps.mp4 ? 'Export MP4' : 'Record WebM');
+  $('exp-go').classList.toggle('btn-primary', !samples);
+  $('exp-go').replaceChildren(icon('film'), samples ? 'Export with sample content' : caps.mp4 ? 'Export MP4' : 'Record WebM');
+}
+/** List the fields that still show sample copy, each with a link that opens it. Returns how many scenes have some. */
+function syncPreflight() {
+  const report = sampleReport(project), box = $('preflight'); box.hidden = !report.length;
+  if (!report.length) return 0;
+  const n = report.reduce((a, r) => a + r.fields.length, 0);
+  $('preflight-h').textContent = `${n} field${n === 1 ? '' : 's'} still show${n === 1 ? 's' : ''} sample content`;
+  $('preflight-list').replaceChildren(...report.map((r) => h('li', {}, h('span', { class: 'pf-scene', text: `${r.index + 1}. ${r.title}` }),
+    ...r.fields.map((f) => h('button', { type: 'button', class: 'link-btn', text: `Fix ${f.label.toLowerCase()}`, onclick: () => fixField(r.index, f.key) })))));
+  return report.length;
+}
+function fixField(i, key) {
+  $('dlg-export').close(); selectScene(i, { seekTo: true }); renderInspector();
+  const el = [...$('pane-scene').querySelectorAll('[data-field]')].find((x) => x.dataset.field === key);
+  requestAnimationFrame(() => { el?.scrollIntoView({ block: 'center' }); el?.querySelector('input, textarea, select')?.focus(); });
 }
 function showExportState(state) {
   $('export-setup').hidden = state !== 'setup'; $('export-run').hidden = state !== 'run'; $('export-done').hidden = state !== 'done';
   const go = $('exp-go'), cancel = $('exp-cancel'), d = $('dlg-export');
   d.dataset.busy = state === 'run' ? '1' : '';
   if (state === 'setup') { go.hidden = false; go.replaceChildren(icon('film'), 'Export MP4'); go.onclick = startExport; cancel.textContent = 'Cancel'; cancel.onclick = () => d.close(); }
+  if (state !== 'setup') go.classList.add('btn-primary');
   if (state === 'run') { go.hidden = true; cancel.textContent = 'Cancel export'; cancel.onclick = cancelExport; }
   if (state === 'done') { go.hidden = false; go.replaceChildren(icon('download'), 'Download'); go.onclick = () => downloadBlob(EXP.result.blob, `${slug(project.title)}-${EXP.res}p.${EXP.result.ext}`); cancel.textContent = 'Export again'; cancel.onclick = () => { showExportState('setup'); syncExportSetup(); }; }
 }
@@ -1214,7 +1231,11 @@ function bind() {
   $('file-json').addEventListener('change', (e) => { openJson(e.target.files[0]); e.target.value = ''; });
   $('file-voice').addEventListener('change', (e) => { loadVoice(e.target.files[0]); e.target.value = ''; });
   $('script-text').addEventListener('input', updateScriptStats);
-  $('script-form').addEventListener('submit', (e) => { if (e.submitter?.value === 'go') runStoryboard(); });
+  $('script-form').addEventListener('submit', (e) => { e.preventDefault(); if (!$('script-write').hidden) reviewScript(); });
+  $('review-go').addEventListener('click', buildFromReview);
+  $('script-back').addEventListener('click', () => { scriptStep('write'); $('script-text').focus(); });
+  $('script-ai-open').addEventListener('click', openAi); $('ai-copy').addEventListener('click', copyAiPrompt); $('ai-go').addEventListener('click', loadAiReply);
+  $('ai-reply').addEventListener('input', () => { $('ai-go').disabled = !$('ai-reply').value.trim(); $('ai-error').hidden = true; });
   $('share-copy').addEventListener('click', copyShare);
   $('res-seg').addEventListener('click', (e) => { const b = e.target.closest('button[data-res]'); if (b && !b.disabled) { EXP.res = Number(b.dataset.res); syncExportSetup(); } });
   $('fps-seg').addEventListener('click', (e) => { const b = e.target.closest('button[data-fps]'); if (b) { EXP.fps = Number(b.dataset.fps); syncExportSetup(); } });

@@ -210,30 +210,51 @@
 </dialog>
 
 <!-- Script to storyboard -->
-<dialog class="dlg" id="dlg-script" aria-labelledby="script-h">
+<dialog class="dlg dlg-script" id="dlg-script" aria-labelledby="script-h">
   <form method="dialog" id="script-form">
     <div class="dlg-head">
       <div>
         <h2 id="script-h">Script to storyboard</h2>
-        <p class="dlg-sub">Paste your narration. Each paragraph becomes a scene with that paragraph as its caption.</p>
+        <p class="dlg-sub" id="script-sub">Paste your narration. Each paragraph becomes a scene with that paragraph as its caption.</p>
       </div>
       <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <div class="dlg-body">
-      <div class="field">
-        <label for="script-text">Script</label>
-        <textarea class="textarea script-text" id="script-text" rows="10" maxlength="12000" placeholder="Most teams spend days on a 30-second explainer.&#10;&#10;XplainVid renders every frame from code, right in your browser.&#10;&#10;Pick a style, type your words, and export an MP4 in minutes."></textarea>
-        <p class="hint" id="script-stats">Separate paragraphs with a blank line. About 2.6 words per second.</p>
+    <div class="dlg-scroll">
+      <div class="dlg-body" id="script-write">
+        <div class="field">
+          <label for="script-text">Script</label>
+          <textarea class="textarea script-text" id="script-text" rows="10" maxlength="12000" placeholder="Most teams spend days on a 30-second explainer.&#10;&#10;XplainVid renders every frame from code, right in your browser.&#10;&#10;Pick a style, type your words, and export an MP4 in minutes."></textarea>
+          <p class="hint" id="script-stats">Separate paragraphs with a blank line. About 2.6 words per second.</p>
+        </div>
+        <fieldset class="radio-row">
+          <legend class="label">When adding</legend>
+          <label><input type="radio" name="script-mode" value="replace" checked /> Replace current scenes</label>
+          <label><input type="radio" name="script-mode" value="append" /> Append to the end</label>
+        </fieldset>
       </div>
-      <fieldset class="radio-row">
-        <legend class="label">When adding</legend>
-        <label><input type="radio" name="script-mode" value="replace" checked /> Replace current scenes</label>
-        <label><input type="radio" name="script-mode" value="append" /> Append to the end</label>
-      </fieldset>
+      <div class="dlg-body" id="script-review" hidden>
+        <ol class="rv-list" id="review-list"></ol>
+      </div>
+      <div class="dlg-body" id="script-ai" hidden>
+        <div class="field">
+          <span class="label">1. Give your assistant the script, the styles and the format</span>
+          <button class="btn" type="button" id="ai-copy">Copy the prompt</button>
+          <textarea class="textarea mono" id="ai-prompt" rows="5" readonly hidden aria-label="Prompt to copy"></textarea>
+        </div>
+        <div class="field">
+          <label for="ai-reply">2. Paste its reply</label>
+          <textarea class="textarea mono" id="ai-reply" rows="8" spellcheck="false" placeholder="{ &quot;version&quot;: 1, &quot;scenes&quot;: [ … ] }"></textarea>
+          <p class="hint">The reply is checked like any project file, and scenes that still show sample content are marked.</p>
+          <p class="hint warn-text" id="ai-error" role="alert" hidden></p>
+        </div>
+      </div>
     </div>
     <div class="dlg-foot">
-      <button class="btn btn-ghost" type="button" data-close>Cancel</button>
-      <button class="btn btn-primary" type="submit" id="script-go" value="go"><svg aria-hidden="true"><use href="#i-wand"/></svg>Build storyboard</button>
+      <button class="btn btn-ghost" type="button" id="script-back" hidden>Back</button>
+      <button class="btn btn-ghost foot-start" type="button" id="script-ai-open">Improve with your AI</button>
+      <button class="btn btn-primary" type="submit" id="script-go" value="go">Review scenes</button>
+      <button class="btn btn-primary" type="button" id="review-go" hidden><svg aria-hidden="true"><use href="#i-wand"/></svg>Build storyboard</button>
+      <button class="btn btn-primary" type="button" id="ai-go" hidden disabled>Load the reply</button>
     </div>
   </form>
 </dialog>
@@ -248,6 +269,10 @@
     <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <div class="dlg-body" id="export-setup">
+    <section class="preflight" id="preflight" aria-labelledby="preflight-h" hidden>
+      <h3 class="fmt-main warn"><svg aria-hidden="true"><use href="#i-warn"/></svg><span id="preflight-h"></span></h3>
+      <ul id="preflight-list"></ul>
+    </section>
     <div class="field">
       <span class="label" id="res-label">Resolution</span>
       <div class="seg seg-full" role="group" aria-labelledby="res-label" id="res-seg">

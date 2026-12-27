@@ -170,6 +170,8 @@ svg { flex: none; }
 .stat-link { text-decoration: none; }
 .stat-link:hover { color: var(--text); border-color: var(--line-2); }
 
+.pv-export-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
 /* ---------- why pure code ---------- */
 .why, .offer { padding: clamp(40px, 5vw, 72px) 0; border-top: 1px solid var(--line); }
 .why-grid, .offer-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: clamp(24px, 4vw, 64px); align-items: center; }

@@ -74,7 +74,9 @@ Return an object:
    Offscreen caches must be keyed by everything they depend on.
 7. Motion design: every 2-3 seconds something meaningful happens (a beat). Ease everything (`lib.ease`, `seg`, `window01`, `spring`).
    Open with a hook in the first 1.5 s, end with a held final composition (last ~1.5 s) that reads as a thumbnail.
-8. Files: one style per file in `styles/<collection>/<id>.js`, registered in `styles/<collection>/index.js`.
+8. Files: one style per file in `styles/<collection>/<id>.js`, registered in `styles/<collection>/index.js`,
+   with an entry in `styles/intents.js` (what it can say, what facts it needs, any topic it is limited to).
+   Fields must accept empty text and leave no hole, label or number behind, because blank is how a missing fact is shown.
    Shared helpers for a collection go in `styles/<collection>/_shared.js`. Do not edit `engine/*`.
 
 ## lib (engine/lib.js) quick reference
