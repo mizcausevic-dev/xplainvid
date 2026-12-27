@@ -204,8 +204,10 @@ export class Stage {
 /** Simple player loop around a Stage (for previews). Honors prefers-reduced-motion via `paused`. */
 export class Loop {
   constructor(stage, { onTick } = {}) { this.stage = stage; this.t = 0; this.playing = false; this.onTick = onTick; this.speed = 1; this._raf = 0; this._last = 0; }
-  play() { if (this.playing) return; this.playing = true; this._last = performance.now(); const step = (now) => { if (!this.playing) return; const dt = Math.min(0.1, (now - this._last) / 1000); this._last = now; this.t += dt * this.speed; if (this.t >= this.stage.duration) this.t = this.t % this.stage.duration; this.stage.render(this.t); this.onTick?.(this.t); this._raf = requestAnimationFrame(step); }; this._raf = requestAnimationFrame(step); }
-  pause() { this.playing = false; cancelAnimationFrame(this._raf); }
+  play() { if (this.playing) return; this.playing = true; this._last = performance.now(); const step = (now) => { if (!this.playing) return; const dt = Math.min(0.1, (now - this._last) / 1000); this._last = now; this.t += dt * this.speed; if (this.t >= this.stage.duration) this.t = this.t % this.stage.duration; const t0 = performance.now(); this.stage.render(this.t); this.onTick?.(this.t); if (this.playing) this._next(step, performance.now() - t0); }; this._raf = requestAnimationFrame(step); }
+  /** Without a graphics card a 3D frame can take most of a second. Rest as long as the frame took, so clicks and scrolling still get through. */
+  _next(step, cost) { if (cost < 50) this._raf = requestAnimationFrame(step); else this._rest = setTimeout(() => { if (this.playing) this._raf = requestAnimationFrame(step); }, Math.min(cost, 400)); }
+  pause() { this.playing = false; cancelAnimationFrame(this._raf); clearTimeout(this._rest); }
   seek(t) { this.t = lib.clamp(t, 0, this.stage.duration); this.stage.render(this.t); this.onTick?.(this.t); }
   toggle() { this.playing ? this.pause() : this.play(); }
 }

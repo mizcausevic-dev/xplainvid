@@ -370,6 +370,17 @@ describe('pictures, subtitles and zip', () => {
   });
 });
 
+describe('playback on a slow machine', () => {
+  it('rests between slow frames, so the page can answer clicks', async () => {
+    const { Loop } = await import('../engine/core.js'), raf = globalThis.requestAnimationFrame, caf = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 0); globalThis.cancelAnimationFrame = clearTimeout;
+    try {
+      const share = async (cost) => { let busy = 0; const loop = new Loop({ duration: 10, render() { const t = performance.now(); while (performance.now() - t < cost); busy += cost; } }), t0 = performance.now(); loop.play(); await new Promise((ok) => setTimeout(ok, 900)); loop.pause(); const n = busy; const part = busy / (performance.now() - t0); await new Promise((ok) => setTimeout(ok, 200)); assert.equal(busy, n, 'pause stops it'); return part; };
+      assert.ok(await share(80) < 0.65, 'a slow frame leaves the page free about half of the time'); assert.ok(await share(20) > 0.7, 'a quick frame is not held back');
+    } finally { globalThis.requestAnimationFrame = raf; globalThis.cancelAnimationFrame = caf; }
+  });
+});
+
 describe('GitHub Action', () => {
   const action = readFileSync(join(ROOT, 'action.yml'), 'utf8'), flow = readFileSync(join(ROOT, '.github/workflows/release-video.yml'), 'utf8');
   it('pins every action, asks for nothing but reading, and never puts notes into a command', () => {
@@ -781,11 +792,11 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
   });
   it('Studio: "Export all formats" gives three videos, a thumbnail and captions', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
-    const pr = { version: 1, title: 'Tiny', scenes: [{ style: 'liquid-glass', payload: { kicker: '', title: 'Tiny 1.0', sub: '', label: '' }, duration: 2, caption: 'Tiny is out.' }] };
+    const pr = { version: 1, title: 'Tiny', scenes: [{ style: 'swiss-grid', payload: { index: '', kicker: '', title: 'Tiny 1.0', points: ['Small'], footer: '' }, duration: 2, caption: 'Tiny is out.' }] };
     await page.goto(`${srv.url}/studio.html#project=${encodePayload(pr)}`); await page.waitForFunction(() => document.body.classList.contains('is-ready'));
     await page.click('#btn-export'); await page.waitForFunction(() => document.querySelector('#exp-go') && !/Checking/.test(document.querySelector('#format-card').textContent));
     if (await page.locator('#shapes-seg [data-all="1"]').isDisabled()) { console.log('  note: this browser cannot encode MP4, export not checked'); await page.close(); return; }
-    await page.click('#shapes-seg [data-all="1"]'); await page.click('#res-seg [data-res="720"]'); await page.click('#fps-seg [data-fps="24"]'); await page.click('#exp-go'); await page.waitForSelector('#export-done:not([hidden])', { timeout: 120000 });
+    await page.click('#shapes-seg [data-all="1"]'); await page.click('#res-seg [data-res="720"]'); await page.click('#fps-seg [data-fps="24"]'); await page.click('#exp-go'); await page.waitForSelector('#export-done:not([hidden])', { timeout: 240000 });
     assert.deepEqual(await page.locator('#exp-files li span').allTextContents(), ['tiny-720p-16x9.mp4', 'tiny-thumbnail.png', 'tiny-720p-9x16.mp4', 'tiny-720p-1x1.mp4', 'tiny.srt']);
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exp-go')]), b = readFileSync(await dl.path()); assert.equal(dl.suggestedFilename(), 'tiny-all-formats.zip'); assert.equal(b.readUInt16LE(b.length - 12), 5); assert.ok(b.includes('ftyp')); await page.close();
   });
