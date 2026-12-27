@@ -27,6 +27,7 @@ async function measure([id, check]) {
   const { Stage, ASPECTS } = await import('/engine/core.js');
   const { Composer, loadStage } = await import('/engine/compose.js');
   const { CAPTION_BAND } = await import('/engine/captions.js');
+  const { LOGO_BOX } = await import('/engine/brand.js');
   const { STYLE_MAP } = await import('/styles/index.js');
   const style = STYLE_MAP[id], SCALE = 0.25, SAMPLES = 9, out = {};
   const stretch = (v, max) => { const s = String(v || 'Every team ships on time'); let r = s; while (r.length < max * 0.9) r += ` ${s}`; return r.slice(0, Math.max(s.length, Math.floor(max * 0.9))).trim(); };
@@ -36,7 +37,7 @@ async function measure([id, check]) {
   const pixels = (cv) => cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
   const differs = (a, b, k) => Math.abs(a[k] - b[k]) + Math.abs(a[k + 1] - b[k + 1]) + Math.abs(a[k + 2] - b[k + 2]) > 70;
   for (const aspect of Object.keys(ASPECTS)) {
-    const [, H] = ASPECTS[aspect]; out[aspect] = check ? [] : { free: H, top: H, banded: H, bandedTop: H };
+    const [, H] = ASPECTS[aspect]; out[aspect] = check ? [] : { free: H, top: H, banded: H, bandedTop: H, tl: H, tr: H };
     for (const [name, payload] of [['demo text', {}], ['long text', long]]) {
       if (check) {
         const caption = 'Quietly, seventeen zebras jumped past nine foggy harbors before breakfast on Tuesday';
@@ -62,6 +63,9 @@ async function measure([id, check]) {
           const a = pixels(A.canvas), b = pixels(B.canvas), w = A.canvas.width, h = A.canvas.height;
           const text = (y) => { let n = 0; for (let x = Math.floor(w * 0.06); x < w * 0.94; x++) if (differs(a, b, (y * w + x) * 4) && ++n > 1) return true; return false; };
           let y = h - 1; while (y >= 0 && !text(y)) y--; out[aspect][free] = Math.min(out[aspect][free], Math.max(0, Math.floor((h - 1 - y - 1) / SCALE)));
+          // how far down each top corner stays empty, over the width a brand logo can take
+          const reach = Math.ceil((LOGO_BOX[aspect].x + LOGO_BOX[aspect].w + 16) * SCALE);
+          for (const [corner, x0, x1] of [['tl', 0, reach], ['tr', w - reach, w]]) { y = 0; scan: for (; y < h; y++) { let n = 0; for (let x = x0; x < x1; x++) if (differs(a, b, (y * w + x) * 4) && ++n > 1) break scan; } out[aspect][corner] = Math.min(out[aspect][corner], Math.max(0, Math.floor((y - 1) / SCALE))); }
           y = 0; while (y < h && !text(y)) y++; out[aspect][top] = Math.min(out[aspect][top], Math.max(0, Math.floor((y - 1) / SCALE)));
         }
         A.dispose(); B.dispose();
@@ -98,6 +102,7 @@ if (check) {
 // Pixels without any text, per style and shape, over the whole scene with short and long text:
 //   free, top          below and above the scene's text as the style normally lays itself out
 //   banded, bandedTop  the same when it is asked to leave a caption band free (CAPTION_BAND in engine/captions.js)
+//   tl, tr             how far down the top corners stay empty, for the brand logo (LOGO_BOX in engine/brand.js)
 export const CAPTION_ZONES = {\n${Object.entries(zones).map(([id, z]) => `  '${id}': { ${Object.entries(z).map(([a, m]) => `'${a}': { ${Object.entries(m).map(([k, v]) => `${k}: ${v}`).join(', ')} }`).join(', ')} },`).join('\n')}\n};\n`);
   console.log(`Measured ${total} styles.`);
 }

@@ -9,6 +9,8 @@ import { STYLE_MAP } from '../styles/index.js';
 import { MOODS } from './audio.js';
 import { cleanOrigin } from './provenance.js';
 import { CAPTION_LOOK, captionPlan, repeatsScreen } from './captions.js';
+import { cleanBrand, logoPlace } from './brand.js';
+import { getImage } from './images.js';
 
 export const TRANSITIONS = ['cut', 'fade', 'slide', 'wipe', 'zoom', 'whip'];
 export const TRANSITION_TIME = 0.6;
@@ -99,6 +101,7 @@ export function validateProject(json) {
     if (CAPTION_POSITIONS.includes(c.position)) p.captions.position = c.position;
     if (CAPTION_REPEATS.includes(c.repeats)) p.captions.repeats = c.repeats;
   }
+  const brand = cleanBrand(src.brand); if (brand) p.brand = brand;
   return { ok: errors.length === 0, project: p, errors };
 }
 
@@ -122,6 +125,18 @@ export function scenePace(style, duration) {
 }
 /** The shortest scene that still shows a style from its first frame to its finished picture. */
 export const minSceneSeconds = (style) => { const len = style.duration || 10; return Math.ceil((Math.min(len, (style.poster ?? len * 0.6) + 0.8) / MAX_SPEED) * 2) / 2; };
+
+/** How long a line takes to read, in seconds. */
+export const readSeconds = (text) => clamp(Math.round((String(text || '').trim().split(/\s+/).filter(Boolean).length / 2.6 + 1.2) * 2) / 2, 3, LIMITS.maxDur);
+/** Long enough to read the caption and to show the style from start to finished picture. */
+export const sceneSeconds = (style, text) => Math.max(readSeconds(text), minSceneSeconds(style));
+
+/** The moment a scene's finished picture is on screen, on the project's own clock. The first one makes a good thumbnail. */
+export function posterTime(project, index = 0) {
+  const s = project.scenes[index]; if (!s) return 0;
+  const style = STYLE_MAP[s.style], { speed, from } = scenePace(style, s.duration), at = ((style.poster ?? (style.duration || 10) * 0.6) - from) / speed;
+  return project.scenes.slice(0, index).reduce((a, x) => a + x.duration, 0) + clamp(at, 0, s.duration - 0.1);
+}
 
 /** The most saturated color of a palette (used for transition accents). */
 function accentOf(style) {
@@ -160,11 +175,11 @@ export class Composer {
   async load(project, { at = 0 } = {}) {
     const v = validateProject(project);
     this.project = v.project; this.errors = v.errors; this._capCache.clear();
-    let t = 0;
+    let t = 0; const font = this.brandFont = this.project.brand?.font || '';
     this.timeline = this.project.scenes.map((s, index) => {
       const style = STYLE_MAP[s.style], styleDur = style.duration || 10;
-      const caption = captionPlan(style, s, this.project.captions, this.aspect, this.W, this.H), band = caption?.band || 0;
-      const e = { index, scene: s, style, start: t, duration: s.duration, styleDur, ...scenePace(style, s.duration), caption, band, key: `${s.style}|${this.aspect}|${band}|${JSON.stringify(s.payload)}`, accent: accentOf(style) };
+      const caption = captionPlan(style, s, this.project.captions, this.aspect, this.W, this.H, !!(this.project.brand?.showLogo && getImage(this.project.brand.logo))), band = caption?.band || 0;
+      const e = { index, scene: s, style, start: t, duration: s.duration, styleDur, ...scenePace(style, s.duration), caption, band, key: `${s.style}|${this.aspect}|${band}|${font}|${JSON.stringify(s.payload)}|${(style.fields || []).map((f) => (f.type === 'image' && getImage(s.payload[f.key]) ? 1 : '')).join('')}`, accent: accentOf(style) };
       t += s.duration; return e;
     });
     this.total = t;
@@ -220,7 +235,7 @@ export class Composer {
     }
     const info = this.timeline.find((x) => x.key === key);
     const canvas = lib.makeCanvas(Math.round(this.W * this.scale), Math.round(this.H * this.scale));
-    const stage = new Stage(canvas, { aspect: this.aspect, scale: this.scale, captionBand: info.band });
+    const stage = new Stage(canvas, { aspect: this.aspect, scale: this.scale, captionBand: info.band, brandFont: this.brandFont });
     e = { key, canvas, stage, ready: false, used: ++this._tick, evicted: false };
     e.promise = loadStage(stage, info.style, info.scene.payload, this.aspect).then(() => {
       if (e.evicted || this._disposed) { stage.dispose(); return; }
@@ -245,7 +260,7 @@ export class Composer {
     // gentle push-in while a long scene holds its final composition
     const holdStart = (e.styleDur - e.from) / e.speed, holdLen = e.duration - holdStart;
     const zoom = holdLen > 1 ? 1 + 0.03 * ease.inOutSine(clamp((local - holdStart) / holdLen)) : 1;
-    return { canvas: this._lift(c, e.caption), zoom };
+    return { canvas: this._logo(this._lift(c, e.caption), e), zoom };
   }
 
   /** Move the picture up, and shrink it if needed, to clear room for the caption under it. */
@@ -268,6 +283,16 @@ export class Composer {
     }
     g.drawImage(src, x, y, w, h);
     return out;
+  }
+
+  /** The brand logo, in a top corner that this style never puts text in. Left out when neither corner is free. */
+  _logo(canvas, e) {
+    const logo = this.project.brand?.showLogo && getImage(this.project.brand.logo); if (!logo) return canvas;
+    const at = logoPlace(e.style.id, this.aspect, this.W, logo, e.caption, this.project.brand.plate); if (!at) return canvas;
+    const g = canvas.getContext('2d'); g.save(); g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    if (at.plate) lib.fillRoundRect(g, at.x, at.y, at.w, at.h, 14, at.plate);
+    g.imageSmoothingQuality = 'high'; g.drawImage(logo.canvas, at.ix, at.iy, at.iw, at.ih); g.restore();
+    return canvas;
   }
 
   _draw(f, { x = 0, y = 0, scale = 1, alpha = 1 } = {}) {
@@ -317,7 +342,7 @@ export class Composer {
       if (f) this._draw(f); else { this._placeholder(e); missing = true; }
     }
     if (missing) this.ensure(T).catch(() => {});
-    if (this.project.captions.enabled) this._captions(T, index, local);
+    if (this.project.captions.enabled) lib.withFont(this.brandFont, () => this._captions(T, index, local));
   }
 
   /** Draws prev then current with the given transition. Returns false if a stage was not ready. */

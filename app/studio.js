@@ -2,11 +2,18 @@
 // Security: user and payload text only ever reaches the DOM through textContent / value / attributes.
 import { ASPECTS, isAspect, Stage, encodePayload, decodePayload, lib } from '../engine/core.js';
 import { STYLES, STYLE_MAP, COLLECTIONS } from '../styles/index.js';
-import { Composer, validateProject, emptyProject, makeScene, loadStage, resolveMood, autoMood, TRANSITIONS, TRANSITION_TIME, CAPTION_STYLES, CAPTION_POSITIONS, scenePace, minSceneSeconds, MAX_SPEED, LIMITS, FPS_OPTIONS } from '../engine/compose.js';
+import { Composer, validateProject, emptyProject, makeScene, loadStage, resolveMood, autoMood, TRANSITIONS, TRANSITION_TIME, CAPTION_STYLES, CAPTION_POSITIONS, scenePace, minSceneSeconds, sceneSeconds, posterTime as videoPosterTime, MAX_SPEED, LIMITS, FPS_OPTIONS } from '../engine/compose.js';
 import { AudioPreview, renderSoundtrack, MOODS, MOOD_INFO } from '../engine/audio.js';
-import { repeatsScreen } from '../engine/captions.js';
+import { captionPlan, repeatsScreen } from '../engine/captions.js';
 import { sampleFields, sampleReport, fieldState, contentFields, CAPTION_KEY } from '../engine/provenance.js';
-import { planScript, derivedOrigin, shorten, aiPrompt, jsonFromReply } from '../engine/script.js';
+import { planScript, scenesFromPlan, shorten, aiPrompt, jsonFromReply } from '../engine/script.js';
+import { planRelease } from '../engine/release.js';
+import { applyBrand, brandScene, cleanBrand, logoPlace } from '../engine/brand.js';
+import { addImage, getImage, imageIds, packImages, unpackImages, remapImages } from '../engine/images.js';
+import { toSrt } from '../engine/srt.js';
+import { zip } from '../engine/zip.js';
+import { saveImage, restoreImages } from './image-store.js';
+import { createBrandKit, hasKit } from './brand-kit.js';
 import { TEMPLATES } from './presets.js';
 import { track } from './events.js';
 import { exportVideo, probeExport, exportCapabilities, downloadBlob, defaultBitrate } from '../engine/export.js';
@@ -421,7 +428,7 @@ function insertScene(style, at = sel + 1) {
   if (project.scenes.length >= LIMITS.scenes) return toast(`A project can have up to ${LIMITS.scenes} scenes.`);
   const idx = project.scenes.length ? clamp(at, 0, project.scenes.length) : 0;
   const trs = ['fade', 'slide', 'wipe', 'zoom', 'whip'];
-  commit((p) => { p.scenes.splice(idx, 0, makeScene(style, { transition: idx === 0 ? 'cut' : trs[idx % trs.length] })); });
+  commit((p) => { const s = makeScene(style, { transition: idx === 0 ? 'cut' : trs[idx % trs.length] }); p.scenes.splice(idx, 0, p.brand ? brandScene(s, p.brand) : s); });
   sel = idx; renderSceneList(); renderTimeline(); renderInspector();
   seek(sceneLocalPoster(idx), { keepPlaying: false });
 }
@@ -432,7 +439,7 @@ function replaceStyle(style) {
   const carry = {}, origin = {}, left = new Set(sampleFields(old).map((f) => f.key));
   for (const f of style.fields || []) if (f.type === 'text' && typeof old.payload[f.key] === 'string' && !left.has(f.key) && (prevStyle.fields || []).some((g) => g.key === f.key && g.type === 'text')) { carry[f.key] = old.payload[f.key]; if (old.origin?.[f.key]) origin[f.key] = old.origin[f.key]; }
   if (old.origin?.[CAPTION_KEY]) origin[CAPTION_KEY] = old.origin[CAPTION_KEY];
-  commit((p) => { p.scenes[sel] = makeScene(style, { payload: carry, origin, duration: old.duration, transition: old.transition, caption: old.caption }); });
+  commit((p) => { const s = makeScene(style, { payload: carry, origin, duration: old.duration, transition: old.transition, caption: old.caption }); p.scenes[sel] = p.brand ? brandScene(s, p.brand) : s; });
   renderInspector(); seek(sceneLocalPoster(sel), { keepPlaying: false });
   toast(`Switched to ${style.title}`, { action: { label: 'Undo', fn: undo } });
 }
@@ -604,9 +611,6 @@ function renderInspector() {
 }
 let trPreviewTimer = 0;
 function previewTransition() { clearTimeout(trPreviewTimer); play(); trPreviewTimer = setTimeout(() => { if (playing) pause(); }, 1400); }
-/** Long enough to read the caption and to show the style from start to finished picture. */
-const sceneSeconds = (style, text) => Math.max(estimateDuration(text), minSceneSeconds(style));
-const estimateDuration = (text) => clamp(Math.round((words(text) / 2.6 + 1.2) * 2) / 2, 3, LIMITS.maxDur);
 
 /** Mark where a value came from: 'kept', 'derived', or null to go back to comparing it with the demo copy. */
 function setOrigin(scene, key, mark) {
@@ -623,7 +627,7 @@ function syncFieldStates() {
     if ((el.dataset.state || '') === state) continue;
     el.dataset.state = state; el.querySelector(':scope > .origin')?.remove();
     if (state === 'sample') el.append(h('p', { class: 'origin' }, h('span', { text: 'Sample text' }), h('button', { type: 'button', class: 'link-btn', text: 'Keep it', 'aria-label': `Keep the sample text in ${f?.label || 'Caption'}`, onclick: () => { commit((p) => setOrigin(p.scenes[sel], key, 'kept'), { scope: 'payload' }); syncFieldStates(); } })));
-    else if (state === 'derived') el.append(h('p', { class: 'origin', text: 'From your script' }));
+    else if (state === 'derived') el.append(h('p', { class: 'origin', text: 'From your text' }));
   }
 }
 
@@ -655,6 +659,7 @@ function fieldControl(f, sc) {
     return field(f.label, s);
   }
   if (f.type === 'bool') return switchRow(f.label, !!val, (v) => setVal(v));
+  if (f.type === 'image') return imageControl(f, val, setVal);
   if (f.type === 'list') {
     const max = f.max ?? 8, maxLen = f.maxLen ?? 80;
     const wrap = h('div', { class: 'list-edit', role: 'group', 'aria-label': f.label });
@@ -676,6 +681,24 @@ function fieldControl(f, sc) {
   return h('div');
 }
 
+/** Pick a screenshot. It is checked and re-encoded here, on the device; the scene only holds its id. */
+function imageControl(f, val, setVal) {
+  const img = getImage(val), pick = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+  const show = (id) => { hist.key = null; setVal(id); hist.key = null; renderInspector(); refreshCard(sel); };
+  pick.addEventListener('change', async () => {
+    const file = pick.files[0], at = project.scenes[sel]; pick.value = ''; if (!file) return;
+    try {
+      const got = await addImage(file); if (project.scenes[sel] !== at) return;
+      show(got.id); if (!(await saveImage(got.id))) toast('The picture works now, but this browser will not keep it after you close the page. Save the project file to keep it.', { tone: 'error', timeout: 9000 });
+    } catch (e) { toast(e.message, { tone: 'error', timeout: 7000 }); }
+  });
+  const choose = h('button', { class: img ? 'btn btn-sm' : 'btn dropzone', type: 'button', onclick: () => pick.click() }, icon('upload'), img ? 'Replace' : h('span', {}, h('b', { text: 'Add a screenshot' }), h('span', { class: 'hint', text: 'PNG, JPEG or WebP. Stays on this device; share links leave it out.' })));
+  const el = h('div', { class: 'field' }, h('div', { class: 'field-head' }, h('span', { class: 'label', text: f.label })), pick,
+    img ? h('div', { class: 'img-card' }, h('span', { class: 'img-thumb' }, h('img', { src: img.url, alt: 'Your screenshot' })), h('div', { class: 'btn-row' }, choose, h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => show('') }, icon('trash'), 'Remove'))) : choose);
+  if (val && !img) el.append(h('p', { class: 'hint warn', text: 'The screenshot for this scene is not on this device. Add it again, or open the project file that holds it.' }));
+  return el;
+}
+
 // ------------------------------------------------------------------------------------------------ inspector: project
 function renderProjectPane() {
   const pane = $('pane-project'); pane.replaceChildren();
@@ -688,6 +711,15 @@ function renderProjectPane() {
     field('Title', title, { counter: counterFor(title, LIMITS.title) }),
     h('div', { class: 'field' }, h('span', { class: 'label', text: 'Format' }), segControl('Aspect ratio', [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1']], project.aspect, (a) => setAspect(a)), h('p', { class: 'hint', text: 'Landscape, vertical for Shorts, Reels and TikTok, or square. Styles have their own landscape and vertical layouts; square uses the landscape layout in a square frame, so preview each scene before you export.' })),
     field('Frame rate', fps)));
+
+  // brand
+  const logo = getImage(project.brand?.logo), [W, H] = ASPECTS[project.aspect];
+  const bare = logo && project.brand.showLogo ? project.scenes.flatMap((s, i) => (logoPlace(s.style, project.aspect, W, logo, captionPlan(STYLE_MAP[s.style], s, project.captions, project.aspect, W, H, true)) ? [] : [i + 1])) : [];
+  pane.append(group('Brand kit',
+    h('p', { class: 'hint', text: project.brand ? `On this video: ${[logo && 'logo', (project.brand.accent || project.brand.accent2) && 'colors', project.brand.font && 'font'].filter(Boolean).join(', ') || 'nothing yet'}. New scenes get it too.` : 'Your logo, colors, font, name and link, on every scene at once.' }),
+    bare.length ? h('p', { class: 'hint', id: 'logo-missing', text: `No room for the logo in ${bare.length === 1 ? 'scene' : 'scenes'} ${bare.join(', ')}: text fills both top corners there.` }) : null,
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-sm', type: 'button', id: 'btn-brand', onclick: () => BRAND.open() }, icon('spark'), project.brand ? 'Edit brand kit' : 'Set up brand kit'),
+      project.brand ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { commit((p) => { delete p.brand; }, { scope: 'all' }); toast('Logo and font taken off. Colors and words stay as they are.', { action: { label: 'Undo', fn: undo } }); } }, 'Take off logo and font') : null)));
 
   // soundtrack
   const mood = h('select', { class: 'select' }, h('option', { value: 'auto', selected: project.audio.mood === 'auto', text: `Auto (follows the styles: ${MOOD_INFO[autoMood(project)].label})` }),
@@ -729,7 +761,7 @@ function renderProjectPane() {
       h('button', { class: 'btn btn-sm', type: 'button', onclick: saveJson }, icon('download'), 'Save file'),
       h('button', { class: 'btn btn-sm', type: 'button', onclick: () => $('file-json').click() }, icon('upload'), 'Open file'),
       h('button', { class: 'btn btn-sm', type: 'button', onclick: openShare }, icon('link'), 'Share link')),
-    h('p', { class: 'hint', text: 'Projects autosave in this browser. Files and links contain only the project JSON.' }),
+    h('p', { class: 'hint', text: 'Projects autosave in this browser. Pictures stay in the file you save. Share links leave them out.' }),
     h('button', { class: 'btn btn-ghost btn-sm danger', type: 'button', onclick: newProject }, icon('trash'), 'Start a new project')));
 }
 function rangeField(label, value, min, max, onInput) {
@@ -821,7 +853,7 @@ function pickStyle(st) {
 const buildTemplate = (tpl) => validateProject(tpl.project).project;
 function applyTemplate(tpl) {
   const p = buildTemplate(tpl);
-  commit((pr) => { Object.assign(pr, p); }, { scope: 'all' });
+  commit((pr) => { delete pr.brand; Object.assign(pr, p); }, { scope: 'all' });
   sel = 0; changed('all'); seek(sceneLocalPoster(0), { keepPlaying: false });
   focusCard(0); // the template card that had focus is gone once the project has scenes
   toast(`Started from the “${tpl.title}” template`, { action: { label: 'Undo', fn: undo } });
@@ -846,32 +878,60 @@ function syncEmpty() {
 }
 
 // script -> review -> storyboard. The reading and matching live in engine/script.js; this is only the dialog.
-const SCRIPT = { plan: [], picks: [] };
-const SCENE_TRANSITIONS = ['fade', 'slide', 'wipe', 'zoom', 'whip'];
+const SCRIPT = { kind: 'script', plan: [], picks: [], release: null, missing: [], typed: new Set() };
 function scriptStep(step) {
-  for (const id of ['write', 'review', 'ai']) $(`script-${id}`).hidden = id !== step;
-  $('script-h').textContent = { write: 'Script to storyboard', review: 'Check what was read', ai: 'Improve with your AI' }[step];
+  const notes = SCRIPT.kind === 'release', write = step === 'write';
+  for (const id of ['review', 'ai']) $(`script-${id}`).hidden = id !== step;
+  $('script-write').hidden = !write || notes; $('script-release').hidden = !write || !notes; $('script-kind-row').hidden = $('script-mode-row').hidden = !write;
+  for (const b of $('script-kind').children) b.setAttribute('aria-pressed', String(b.dataset.kind === SCRIPT.kind));
+  $('script-h').textContent = { write: notes ? 'Release notes to video' : 'Script to storyboard', review: 'Check what was read', ai: 'Improve with your AI' }[step];
   $('script-sub').textContent = {
-    write: 'Paste your narration. Each paragraph becomes a scene with that paragraph as its caption.',
+    write: notes ? 'Paste them as they are. You get an opening, the top changes, one closer look and an ending.' : 'Paste your narration. Each paragraph becomes a scene with that paragraph as its caption.',
     review: 'Each line, what it is doing, and the facts taken from it. Pick another look for any scene.',
     ai: 'Your own assistant can write a richer version. Copy the prompt, paste the reply back. Nothing is sent from here.',
   }[step];
-  $('script-back').hidden = step === 'write'; $('script-ai-open').hidden = step === 'ai';
+  $('script-back').hidden = step === 'write'; $('script-ai-open').hidden = step === 'ai' || notes;
   $('script-go').hidden = step !== 'write'; $('review-go').hidden = step !== 'review'; $('ai-go').hidden = step !== 'ai';
 }
 function updateScriptStats() {
+  if (SCRIPT.kind !== 'script') return;
   const text = $('script-text').value, plan = planScript(text, LIMITS.scenes);
   const total = plan.reduce((a, l) => a + sceneSeconds(STYLE_MAP[l.options[0].style], l.text), 0);
   $('script-stats').textContent = plan.length ? `${plan.length} scene${plan.length === 1 ? '' : 's'} · about ${fmtDur(total)} · ${words(text)} words` : 'Separate paragraphs with a blank line. About 2.6 words per second.';
   $('script-go').disabled = !plan.length; $('script-ai-open').disabled = !plan.length;
 }
+/** Read the notes as they are typed, and show what was found in the three boxes until the user types there. */
+function updateReleaseStats() {
+  const kit = BRAND.kit, over = {}, useKit = $('release-kit')?.checked ?? true;
+  for (const k of ['name', 'version', 'url']) if (SCRIPT.typed.has(k)) over[k] = $(`release-${k}`).value;
+  if (useKit) { over.name ??= kit.name; over.url ??= kit.url; over.cta = kit.cta; }
+  const r = planRelease($('release-text').value, over); SCRIPT.release = r.release; SCRIPT.missing = r.missing; SCRIPT.plan = r.plan;
+  for (const k of ['name', 'version', 'url']) if (!SCRIPT.typed.has(k)) $(`release-${k}`).value = r.release[k];
+  const total = r.plan.reduce((a, l) => a + sceneSeconds(STYLE_MAP[l.options[0].style], l.text), 0), n = r.release.changes.length;
+  $('release-stats').textContent = r.plan.length ? `${n} change${n === 1 ? '' : 's'} found · ${r.plan.length} scenes · about ${fmtDur(total)}` : $('release-text').value.trim() ? r.missing[0] : 'Read on this device. Nothing is sent anywhere.';
+  $('script-go').disabled = !r.plan.length;
+}
+function renderReleaseBrand() {
+  const kit = BRAND.kit, on = $('release-kit')?.checked ?? true, swatch = (c) => (c ? h('i', { style: { background: c } }) : null), logo = getImage(kit.logo);
+  $('release-brand').replaceChildren(...(hasKit(kit)
+    ? [h('label', { class: 'switch-row' }, h('input', { type: 'checkbox', id: 'release-kit', checked: on, onchange: updateReleaseStats }), h('span', { class: 'switch', 'aria-hidden': 'true' }), h('span', { text: 'Use my brand kit' }), logo ? h('img', { class: `rel-logo${logo.light ? '' : ' on-light'}`, src: logo.url, alt: '' }) : null, h('span', { class: 'swatches', 'aria-hidden': 'true' }, swatch(kit.accent), swatch(kit.accent2))), h('button', { type: 'button', class: 'link-btn', text: 'Edit', 'aria-label': 'Edit brand kit', onclick: () => BRAND.open() })]
+    : [h('span', { class: 'hint', text: 'Want your logo and colors on it?' }), h('button', { type: 'button', class: 'link-btn', text: 'Set up a brand kit', onclick: () => BRAND.open() })]));
+}
+function setScriptKind(kind) {
+  SCRIPT.kind = kind; scriptStep('write');
+  if (kind === 'release') { renderReleaseBrand(); updateReleaseStats(); $('release-text').focus(); } else { updateScriptStats(); $('script-text').focus(); }
+}
 function reviewScript() {
-  SCRIPT.plan = planScript($('script-text').value, LIMITS.scenes); SCRIPT.picks = SCRIPT.plan.map(() => 0);
+  if (SCRIPT.kind === 'release') updateReleaseStats(); else { SCRIPT.plan = planScript($('script-text').value, LIMITS.scenes); SCRIPT.missing = []; }
+  $('review-missing').hidden = !SCRIPT.missing.length;
+  $('review-missing').replaceChildren(...SCRIPT.missing.map((m) => h('p', { class: 'hint warn', text: m })));
+  SCRIPT.picks = SCRIPT.plan.map(() => 0);
   if (!SCRIPT.plan.length) return;
   $('review-list').replaceChildren(...SCRIPT.plan.map(reviewRow));
   scriptStep('review');
   // only now are the canvases on screen, and only canvases on screen get drawn
-  $('review-list').querySelectorAll('canvas').forEach((cv, n) => { const o = SCRIPT.plan.flatMap((l) => l.options)[n]; requestThumb(cv, STYLE_MAP[o.style], o.payload, project.aspect); });
+  const kit = SCRIPT.kind === 'release' && $('release-kit')?.checked ? BRAND.kit : project.brand, looks = SCRIPT.plan.flatMap((l) => l.options).map((o) => (kit ? brandScene(o, kit) : o));
+  $('review-list').querySelectorAll('canvas').forEach((cv, n) => requestThumb(cv, STYLE_MAP[looks[n].style], looks[n].payload, project.aspect));
   $('script-form').querySelector('.dlg-scroll').scrollTop = 0; $('review-go').focus();
 }
 function reviewRow(line, i) {
@@ -888,18 +948,20 @@ function reviewRow(line, i) {
     picks);
 }
 function buildFromReview() {
-  const scenes = SCRIPT.plan.map((line, i) => {
-    const o = line.options[SCRIPT.picks[i]];
-    return makeScene(STYLE_MAP[o.style], { payload: o.payload, origin: derivedOrigin(o.style), duration: sceneSeconds(STYLE_MAP[o.style], line.text), transition: i === 0 ? 'cut' : SCENE_TRANSITIONS[(i - 1) % SCENE_TRANSITIONS.length], caption: line.text.slice(0, LIMITS.caption) });
-  });
+  const scenes = scenesFromPlan(SCRIPT.plan, SCRIPT.picks);
+  if (SCRIPT.kind === 'release') {
+    const kit = $('release-kit')?.checked && hasKit(BRAND.kit) ? BRAND.kit : null, r = SCRIPT.release;
+    track('release_built', { source: 'studio' });
+    return addScenes(kit ? scenes.map((s) => brandScene(s, kit)) : scenes, [r.name, r.version].filter(Boolean).join(' ') || 'Release video', 'from your release notes', kit && cleanBrand(kit));
+  }
   addScenes(scenes, shorten(SCRIPT.plan[0].text, 60).text, 'from your script');
 }
-function addScenes(scenes, title, source) {
+function addScenes(scenes, title, source, brand = null) {
   const mode = new FormData($('script-form')).get('script-mode');
   const room = LIMITS.scenes - (mode === 'append' ? project.scenes.length : 0);
   const add = scenes.slice(0, Math.max(0, room));
   if (!add.length) return toast(`A project can have up to ${LIMITS.scenes} scenes.`);
-  commit((p) => { if (mode === 'append') { if (p.scenes.length) add[0].transition = 'fade'; p.scenes.push(...add); } else { p.scenes = add; if (p.title === 'Untitled video' || !p.title.trim()) p.title = title; } }, { scope: 'all' });
+  commit((p) => { if (brand) p.brand = brand; if (mode === 'append') { if (p.scenes.length) add[0].transition = 'fade'; p.scenes.push(...add); } else { p.scenes = add; if (p.title === 'Untitled video' || !p.title.trim()) p.title = title; } }, { scope: 'all' });
   sel = mode === 'append' ? project.scenes.length - add.length : 0;
   changed('all'); seek(sceneLocalPoster(sel), { keepPlaying: false });
   $('dlg-script').close();
@@ -945,10 +1007,10 @@ function bindMenu() {
   document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) close(false); });
   menu.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return; close(false);
-    ({ new: newProject, open: () => $('file-json').click(), save: saveJson, share: openShare, script: openScript, keys: openKeys })[b.dataset.act]?.();
+    ({ new: newProject, open: () => $('file-json').click(), save: saveJson, share: openShare, script: () => openScript('script'), release: () => openScript('release'), brand: () => BRAND.open(), keys: openKeys })[b.dataset.act]?.();
   });
 }
-function openScript() { scriptStep('write'); openDialog($('dlg-script')); updateScriptStats(); requestAnimationFrame(() => $('script-text').focus()); }
+function openScript(kind = SCRIPT.kind) { openDialog($('dlg-script')); setScriptKind(kind); }
 const SHORTCUTS = [
   ['Space or K', 'Play / pause'], ['J / L', 'Back / forward 1 s'], ['← / →', 'Previous / next frame'], ['Shift + ← / →', 'Back / forward 1 s'],
   ['Home / End', 'Start / end'], ['↑ / ↓', 'Previous / next scene'], ['Alt + ↑ / ↓', 'Move selected scene'], ['N', 'Add a scene'],
@@ -961,33 +1023,52 @@ function openKeys() {
   openDialog($('dlg-keys'));
 }
 
+let BRAND = null;
+function applyKit(kit) {
+  commit((p) => { const next = applyBrand(p, kit); p.scenes = next.scenes; if (next.brand) p.brand = next.brand; else delete p.brand; }, { scope: 'all' });
+  renderInspector();
+  toast(`Brand kit applied to ${project.scenes.length} scene${project.scenes.length === 1 ? '' : 's'}`, { action: { label: 'Undo', fn: undo } });
+}
+
 // ------------------------------------------------------------------------------------------------ files, sharing, persistence
 function saveJson() {
-  const json = JSON.stringify(validateProject(project).project, null, 2);
+  const p = validateProject(project).project, images = packImages(imageIds(p, STYLE_MAP));
+  const json = JSON.stringify(Object.keys(images).length ? { ...p, images } : p, null, 2);
   downloadBlob(new Blob([json], { type: 'application/json' }), `${slug(project.title)}.xplainvid.json`);
   toast('Project file saved');
 }
 async function openJson(file) {
   if (!file) return;
-  if (file.size > 2_000_000) return toast('That file is over 2 MB, which is too large for a project file, so your project was left as it is. Choose a .xplainvid.json file saved from Studio.', { tone: 'error' });
+  if (file.size > 26_000_000) return toast('That file is over 26 MB, which is too large for a project file, so your project was left as it is. Choose a .xplainvid.json file saved from Studio.', { tone: 'error' });
   let text = '';
   try { text = await file.text(); } catch { return toast('That file could not be read, so your project was left as it is. Try choosing it again.', { tone: 'error' }); }
   // A file with no usable scenes (not JSON, a package.json, an empty project) must never replace the current work.
   const keep = 'so your project was left as it is. Choose a .xplainvid.json file saved from Studio.';
   let json;
   try { json = JSON.parse(text); } catch { return toast(`That file is not valid JSON, ${keep}`, { tone: 'error' }); }
-  const v = validateProject(json);
+  const { images, ...rest } = json && typeof json === 'object' ? json : {};
+  if (JSON.stringify(rest).length > 2_000_000) return toast(`That project is too large, ${keep}`, { tone: 'error' });
+  const v = validateProject(json && typeof json === 'object' && !Array.isArray(json) ? rest : json);
   if (!v.project.scenes.length) return toast(`That file has no scenes XplainVid can use, ${keep}`, { tone: 'error' });
-  commit((p) => { Object.assign(p, v.project); }, { scope: 'all' });
+  const pics = await unpackImages(images); v.errors.push(...pics.errors); remapImages(v.project, pics.map, STYLE_MAP);
+  for (const id of Object.values(pics.map)) saveImage(id);
+  commit((p) => { delete p.brand; Object.assign(p, v.project); }, { scope: 'all' });
   sel = 0; changed('all'); seek(0, { keepPlaying: false });
   toast(v.errors.length ? `Opened with ${v.errors.length} fix${v.errors.length === 1 ? '' : 'es'}: ${v.errors[0]}` : `Opened “${v.project.title}”`, { action: { label: 'Undo', fn: undo }, timeout: 6000 });
 }
 function shareUrl() {
   const base = location.href.split('#')[0];
-  return `${base}#project=${encodePayload(validateProject(project).project)}`;
+  return `${base}#project=${encodePayload(withoutImages(validateProject(project).project))}`;
+}
+/** Pictures would make a link far too long, and a link can end up anywhere. */
+function withoutImages(p) {
+  for (const s of p.scenes) for (const f of STYLE_MAP[s.style].fields) if (f.type === 'image') s.payload[f.key] = '';
+  if (p.brand) p.brand.logo = '';
+  return p;
 }
 function openShare() {
-  const url = shareUrl(); $('share-url').value = url;
+  const url = shareUrl(), n = imageIds(project, STYLE_MAP).length; $('share-url').value = url;
+  $('share-images').hidden = !n; $('share-images').textContent = n ? `${n === 1 ? 'Your picture is' : `Your ${n} pictures are`} not in this link. To pass ${n === 1 ? 'it' : 'them'} on, save the project file instead.` : '';
   $('share-hint').textContent = url.length > 8000 ? `This link is long (${Math.round(url.length / 1000)} k characters). Some apps cut long links; a project file is safer.` : `${url.length.toLocaleString()} characters.`;
   openDialog($('dlg-share'));
   requestAnimationFrame(() => $('share-url').select());
@@ -999,10 +1080,11 @@ async function copyShare() {
 }
 function newProject() {
   if (!project.scenes.length) return;
-  commit((p) => { Object.assign(p, emptyProject()); }, { scope: 'all' });
+  commit((p) => { delete p.brand; Object.assign(p, emptyProject()); }, { scope: 'all' });
   sel = 0; t = 0; changed('all');
   toast('Started a new project', { action: { label: 'Undo', fn: undo } });
 }
+let openOnStart = '';
 function loadInitial() {
   let restored = null;
   const raw = store.get(STORE_KEY);
@@ -1029,12 +1111,13 @@ function loadInitial() {
     toast(`${imported.msg}${hist.past.length ? ' Your previous project is one Undo away.' : ''}`, hist.past.length ? { action: { label: 'Undo', fn: undo }, timeout: 7000 } : {});
     store.set(STORE_KEY, JSON.stringify(project));
   }
+  if (q.has('release')) openOnStart = 'release';
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   sel = clamp(prefs.sel ?? 0, 0, Math.max(0, project.scenes.length - 1));
 }
 
 // ------------------------------------------------------------------------------------------------ export
-const EXP = { res: 1080, fps: 30, controller: null, url: null, result: null, caps: null };
+const EXP = { res: 1080, fps: 30, all: false, controller: null, url: null, result: null, caps: null };
 async function openExport() {
   if (!project.scenes.length) return toast('Add a scene first.');
   pause();
@@ -1046,8 +1129,8 @@ async function openExport() {
   syncExportSetup();
   $('exp-go').focus();
 }
-function exportDims() {
-  const [W, H] = ASPECTS[project.aspect], s = EXP.res / 1080;
+function exportDims(aspect = project.aspect) {
+  const [W, H] = ASPECTS[aspect], s = EXP.res / 1080;
   return [Math.round(W * s), Math.round(H * s)];
 }
 function syncExportSetup() {
@@ -1056,13 +1139,16 @@ function syncExportSetup() {
   if (EXP.res === 2160 && !caps.uhd) EXP.res = 1080;
   for (const b of $('fps-seg').children) b.setAttribute('aria-pressed', String(Number(b.dataset.fps) === EXP.fps));
   const [w, hh] = exportDims(), dur = totalDuration(), br = defaultBitrate(w, hh, EXP.fps);
-  const mb = (br * dur) / 8 / 1e6 + (($('exp-audio').checked ? 160000 : 0) * dur) / 8 / 1e6;
+  for (const b of $('shapes-seg').children) { b.disabled = !!b.dataset.all && !caps.mp4; b.setAttribute('aria-pressed', String(!!b.dataset.all === EXP.all)); }
+  $('shapes-seg').children[0].textContent = `Only ${project.aspect}`;
+  const shapes = EXP.all ? Object.keys(ASPECTS) : [project.aspect];
+  const mb = shapes.reduce((a, s) => a + (defaultBitrate(...exportDims(s), EXP.fps) * dur) / 8 / 1e6 + (($('exp-audio').checked ? 160000 : 0) * dur) / 8 / 1e6, 0);
   const card = $('format-card'); card.replaceChildren();
   const codecName = { avc: 'H.264', vp9: 'VP9', av1: 'AV1' }[caps.codec] || 'VP9';
   const audioName = { aac: 'AAC', opus: 'Opus' }[caps.audio] || null;
   if (caps.mp4) {
     card.append(h('p', { class: 'fmt-main' }, icon('check'), h('b', { text: `MP4 · ${codecName}${audioName && $('exp-audio').checked ? ` + ${audioName}` : ''}` })),
-      h('p', { class: 'hint', text: `${w}×${hh} at ${EXP.fps} fps · about ${mb < 1 ? mb.toFixed(1) : Math.round(mb)} MB · every frame is rendered offline, so the file is frame-exact whatever your machine's speed.` }));
+      h('p', { class: 'hint', text: `${EXP.all ? '16:9, 9:16 and 1:1, a thumbnail and the captions, in one ZIP' : `${w}×${hh}`} at ${EXP.fps} fps · about ${mb < 1 ? mb.toFixed(1) : Math.round(mb)} MB · every frame is rendered offline, so the file is frame-exact whatever your machine's speed.` }));
   } else if (caps.webm) {
     card.append(h('p', { class: 'fmt-main warn' }, icon('warn'), h('b', { text: 'WebM, recorded in real time' })),
       h('p', { class: 'hint', text: 'This browser lacks WebCodecs, so the video is captured while it plays. Keep this tab visible. For frame-exact MP4, use a recent Chrome, Edge or Safari.' }));
@@ -1070,7 +1156,7 @@ function syncExportSetup() {
   const samples = syncPreflight();
   $('exp-go').disabled = !(caps.mp4 || caps.webm);
   $('exp-go').classList.toggle('btn-primary', !samples);
-  $('exp-go').replaceChildren(icon('film'), samples ? 'Export with sample content' : caps.mp4 ? 'Export MP4' : 'Record WebM');
+  $('exp-go').replaceChildren(icon('film'), samples ? 'Export with sample content' : caps.mp4 ? (EXP.all ? 'Export all formats' : 'Export MP4') : 'Record WebM');
 }
 /** List the fields that still show sample copy, each with a link that opens it. Returns how many scenes have some. */
 function syncPreflight() {
@@ -1094,7 +1180,7 @@ function showExportState(state) {
   if (state === 'setup') { go.hidden = false; go.replaceChildren(icon('film'), 'Export MP4'); go.onclick = startExport; cancel.textContent = 'Cancel'; cancel.onclick = () => d.close(); }
   if (state !== 'setup') go.classList.add('btn-primary');
   if (state === 'run') { go.hidden = true; cancel.textContent = 'Cancel export'; cancel.onclick = cancelExport; }
-  if (state === 'done') { go.hidden = false; go.replaceChildren(icon('download'), 'Download'); go.onclick = () => downloadBlob(EXP.result.blob, `${slug(project.title)}-${EXP.res}p.${EXP.result.ext}`); cancel.textContent = 'Export again'; cancel.onclick = () => { showExportState('setup'); syncExportSetup(); }; }
+  if (state === 'done') { go.hidden = false; go.replaceChildren(icon('download'), 'Download'); go.onclick = () => downloadBlob(EXP.result.blob, EXP.result.name); cancel.textContent = 'Export again'; cancel.onclick = () => { showExportState('setup'); syncExportSetup(); }; }
 }
 function cancelExport() { EXP.controller?.abort(); }
 async function startExport() {
@@ -1107,43 +1193,55 @@ async function startExport() {
   const say = (p, text) => { const step = Math.floor(p * 10); if (step !== lastLive) { lastLive = step; live.textContent = text; } };
   set(0, 'Preparing scenes', ''); live.textContent = 'Export started.';
   EXP.controller = new AbortController();
-  const [w] = exportDims();
-  const canvas = document.createElement('canvas');
-  const ec = new Composer(canvas, { scale: w / ASPECTS[project.aspect][0] });
+  const name = slug(project.title), shapes = EXP.all && caps.mp4 ? Object.keys(ASPECTS) : [project.aspect], files = [], signal = EXP.controller.signal;
+  const stopped = () => { if (signal.aborted) throw new DOMException('cancelled', 'AbortError'); };
   if (EXP.url) { URL.revokeObjectURL(EXP.url); EXP.url = null; }
+  let ec = null, soundtrack = null, seconds = 0, first = null;
   try {
-    await ec.load(structuredClone(project));
-    let soundtrack = null;
-    if ($('exp-audio').checked) {
-      set(0.01, 'Mixing soundtrack', 'Synthesizing music and sound effects…');
-      soundtrack = await renderSoundtrack({ ...ec.soundtrackOptions(), voice: voice?.buffer || null });
+    for (const [n, aspect] of shapes.entries()) {
+      const canvas = document.createElement('canvas'), at = (p) => (n + p) / shapes.length, tag = shapes.length > 1 ? `${aspect}, ${n + 1} of ${shapes.length} · ` : '';
+      ec?.dispose(); ec = new Composer(canvas, { scale: exportDims(aspect)[0] / ASPECTS[aspect][0] });
+      await ec.load({ ...structuredClone(project), aspect });
+      if (!soundtrack && $('exp-audio').checked) { // the same in every shape
+        set(0.01, 'Mixing soundtrack', 'Synthesizing music and sound effects…');
+        soundtrack = await renderSoundtrack({ ...ec.soundtrackOptions(), voice: voice?.buffer || null });
+      }
+      stopped(); set(at(0.02), 'Rendering frames');
+      const comp1 = ec, res = await exportVideo({
+        canvas, duration: ec.duration, fps: EXP.fps, audio: soundtrack, signal,
+        render: async (tt) => { await comp1.ensure(tt); comp1.render(tt); },
+        onProgress: (p, info) => {
+          const ph = info.phase === 'finishing' ? 'Finishing file' : info.phase === 'recording' ? 'Recording' : info.phase === 'done' ? 'Done' : 'Rendering frames';
+          const eta = info.eta != null ? ` · about ${info.eta < 60 ? `${Math.max(1, Math.round(info.eta))} s` : `${Math.round(info.eta / 60)} min`} left${shapes.length > 1 ? ' for this shape' : ''}` : '';
+          set(at(0.02 + p * 0.98), ph, `${tag}Frame ${Math.min(info.frame, info.frames)} of ${info.frames}${info.speed ? ` · ${info.speed.toFixed(1)}× real time` : ''}${eta}`);
+          say(at(p), `${ph}, ${Math.floor(at(p) * 100)} percent${eta.replace(' · ', ', ')}`);
+        },
+      });
+      seconds += res.seconds; first ||= res;
+      files.push({ name: `${name}-${EXP.res}p${shapes.length > 1 ? `-${aspect.replace(':', 'x')}` : ''}.${res.ext}`, blob: res.blob });
+      if (shapes.length > 1 && aspect === '16:9') {
+        const pt = videoPosterTime(project); await ec.ensure(pt); ec.render(pt);
+        files.push({ name: `${name}-thumbnail.png`, blob: await new Promise((ok) => canvas.toBlob(ok, 'image/png')) });
+      }
+      stopped();
     }
-    if (EXP.controller.signal.aborted) throw new DOMException('cancelled', 'AbortError');
-    set(0.02, 'Rendering frames');
-    const res = await exportVideo({
-      canvas, duration: ec.duration, fps: EXP.fps, audio: soundtrack, signal: EXP.controller.signal,
-      render: async (tt) => { await ec.ensure(tt); ec.render(tt); },
-      onProgress: (p, info) => {
-        const ph = info.phase === 'finishing' ? 'Finishing file' : info.phase === 'recording' ? 'Recording' : info.phase === 'done' ? 'Done' : 'Rendering frames';
-        const eta = info.eta != null ? ` · about ${info.eta < 60 ? `${Math.max(1, Math.round(info.eta))} s` : `${Math.round(info.eta / 60)} min`} left` : '';
-        set(0.02 + p * 0.98, ph, `Frame ${Math.min(info.frame, info.frames)} of ${info.frames}${info.speed ? ` · ${info.speed.toFixed(1)}× real time` : ''}${eta}`);
-        say(p, `${ph}, ${Math.floor(p * 100)} percent${eta.replace(' · ', ', ')}`);
-      },
-    });
-    track('mp4_exported', { source: 'studio', ext: res.ext });
-    EXP.result = res; EXP.url = URL.createObjectURL(res.blob);
-    const v = $('exp-video'); v.src = EXP.url; v.style.aspectRatio = `${res.width} / ${res.height}`;
+    const srt = toSrt(project); if (srt) files.push({ name: `${name}.srt`, blob: new Blob([srt], { type: 'application/x-subrip' }) });
+    track('mp4_exported', { source: 'studio', ext: first.ext, shapes: shapes.length });
+    EXP.result = shapes.length > 1 ? { name: `${name}-all-formats.zip`, blob: await zip(files) } : files[0];
+    EXP.url = URL.createObjectURL(first.blob);
+    const v = $('exp-video'); v.src = EXP.url; v.style.aspectRatio = `${first.width} / ${first.height}`;
     const info = $('exp-info'); info.replaceChildren();
     const row = (k, val) => info.append(h('div', {}, h('dt', { text: k }), h('dd', { text: val })));
-    row('File', `${slug(project.title)}-${EXP.res}p.${res.ext}`); row('Size', `${(res.blob.size / 1e6).toFixed(1)} MB`);
-    row('Video', `${res.width}×${res.height} · ${EXP.fps} fps · ${res.codec}`); row('Audio', res.audioCodec || 'none');
-    row('Render time', `${res.seconds.toFixed(1)} s (${(ec.duration / res.seconds).toFixed(1)}× real time)`);
-    showExportState('done'); live.textContent = 'Export finished. The video is ready to download.';
+    row('File', EXP.result.name); row('Size', `${(EXP.result.blob.size / 1e6).toFixed(1)} MB`);
+    row('Video', `${shapes.length > 1 ? shapes.join(', ') : `${first.width}×${first.height}`} · ${EXP.fps} fps · ${first.codec}`); row('Audio', first.audioCodec || 'none');
+    row('Render time', `${seconds.toFixed(1)} s (${((ec.duration * shapes.length) / seconds).toFixed(1)}× real time)`);
+    $('exp-files').replaceChildren(...(files.length > 1 ? files : []).map((f) => h('li', {}, h('span', { text: f.name }), h('button', { type: 'button', class: 'link-btn', text: 'Download', 'aria-label': `Download ${f.name}`, onclick: () => downloadBlob(f.blob, f.name) }))));
+    showExportState('done'); live.textContent = 'Export finished. Ready to download.';
     $('exp-go').focus();
   } catch (e) {
     if (e?.name === 'AbortError') { showExportState('setup'); syncExportSetup(); toast('Export cancelled'); }
     else { console.error(e); showExportState('setup'); syncExportSetup(); toast(`Export failed: ${e?.message || e}. Try 720p or another browser.`, { tone: 'error', timeout: 8000 }); }
-  } finally { ec.dispose(); EXP.controller = null; }
+  } finally { ec?.dispose(); EXP.controller = null; }
 }
 
 // ------------------------------------------------------------------------------------------------ preview sizing + fullscreen
@@ -1222,9 +1320,10 @@ function bind() {
   $('btn-keys').addEventListener('click', openKeys);
   $('btn-cc').addEventListener('click', () => { commit((p) => { p.captions.enabled = !p.captions.enabled; }, { scope: 'meta' }); renderProjectPane(); });
   $('btn-add').addEventListener('click', () => openPicker('add'));
-  $('btn-script').addEventListener('click', openScript);
+  $('btn-script').addEventListener('click', () => openScript());
+  $('empty-release').addEventListener('click', () => openScript('release'));
   $('empty-add').addEventListener('click', () => openPicker('add'));
-  $('empty-script').addEventListener('click', openScript);
+  $('empty-script').addEventListener('click', () => openScript('script'));
   $('btn-export').addEventListener('click', openExport);
   $('btn-undo').addEventListener('click', undo);
   $('btn-redo').addEventListener('click', redo);
@@ -1240,14 +1339,19 @@ function bind() {
   $('file-json').addEventListener('change', (e) => { openJson(e.target.files[0]); e.target.value = ''; });
   $('file-voice').addEventListener('change', (e) => { loadVoice(e.target.files[0]); e.target.value = ''; });
   $('script-text').addEventListener('input', updateScriptStats);
-  $('script-form').addEventListener('submit', (e) => { e.preventDefault(); if (!$('script-write').hidden) reviewScript(); });
+  $('script-form').addEventListener('submit', (e) => { e.preventDefault(); if ($('review-list').offsetParent === null && $('script-ai').hidden) reviewScript(); });
+  $('script-kind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setScriptKind(b.dataset.kind); });
+  $('release-text').addEventListener('input', updateReleaseStats);
+  for (const k of ['name', 'version', 'url']) $(`release-${k}`).addEventListener('input', (e) => { if (e.target.value) SCRIPT.typed.add(k); else SCRIPT.typed.delete(k); updateReleaseStats(); });
+  $('dlg-brand').addEventListener('close', () => { if ($('dlg-script').open && SCRIPT.kind === 'release') { renderReleaseBrand(); updateReleaseStats(); } renderProjectPane(); });
   $('review-go').addEventListener('click', buildFromReview);
-  $('script-back').addEventListener('click', () => { scriptStep('write'); $('script-text').focus(); });
+  $('script-back').addEventListener('click', () => setScriptKind(SCRIPT.kind));
   $('script-ai-open').addEventListener('click', openAi); $('ai-copy').addEventListener('click', copyAiPrompt); $('ai-go').addEventListener('click', loadAiReply);
   $('ai-reply').addEventListener('input', () => { $('ai-go').disabled = !$('ai-reply').value.trim(); $('ai-error').hidden = true; });
   $('share-copy').addEventListener('click', copyShare);
   $('res-seg').addEventListener('click', (e) => { const b = e.target.closest('button[data-res]'); if (b && !b.disabled) { EXP.res = Number(b.dataset.res); syncExportSetup(); } });
   $('fps-seg').addEventListener('click', (e) => { const b = e.target.closest('button[data-fps]'); if (b) { EXP.fps = Number(b.dataset.fps); syncExportSetup(); } });
+  $('shapes-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { EXP.all = !!b.dataset.all; syncExportSetup(); } });
   $('exp-audio').addEventListener('change', syncExportSetup);
   $('dlg-export').addEventListener('close', () => { $('exp-video').pause(); });
   new ResizeObserver(() => { fitPreview(); renderTimeline(); }).observe($('viewer'));
@@ -1259,6 +1363,10 @@ function bind() {
 
 async function boot() {
   loadInitial();
+  BRAND = createBrandKit({ $, h, icon, field, counterFor, segControl, switchRow, toast, store, slug, openDialog, canApply: () => project.scenes.length > 0, onApply: applyKit });
+  const inUse = new Set([...imageIds(project, STYLE_MAP), ...(BRAND.kit.logo ? [BRAND.kit.logo] : [])]);
+  const undoable = hist.past.flatMap((s) => imageIds(JSON.parse(s).project, STYLE_MAP)); // a link opened over a project: that project is one Undo away
+  const lost = (await restoreImages([...new Set([...inUse, ...undoable])])).filter((id) => inUse.has(id));
   bind();
   comp.onStageReady = () => { if (!playing) requestDraw(); };
   renderHeader(); renderSceneList(); renderTimeline(); renderInspector(); renderProjectPane(); syncEmpty(); updateSaveState(); setMuted(true);
@@ -1269,6 +1377,8 @@ async function boot() {
   if (sel > 0) selectScene(sel, { inspector: false });
   window.XVStudio = { get project() { return project; }, get t() { return t; }, comp, seek, play, pause, ready: true };
   document.body.classList.add('is-ready');
+  if (openOnStart) openScript(openOnStart);
+  if (lost.length) toast(`${lost.length === 1 ? 'A picture' : `${lost.length} pictures`} from last time could not be found in this browser. Add ${lost.length === 1 ? 'it' : 'them'} again, or open your project file.`, { tone: 'error', timeout: 9000 });
   track('studio_opened');
   // Say what this browser cannot export before anyone spends time editing.
   EXP.caps = await probeExport();

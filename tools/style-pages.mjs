@@ -32,6 +32,7 @@ function kind(f) {
   if (f.type === 'number') return `Number${f.min !== undefined && f.max !== undefined ? `, ${f.min.toLocaleString('en-US')} to ${f.max.toLocaleString('en-US')}` : ''}`;
   if (f.type === 'select') return 'Choice';
   if (f.type === 'color') return 'Color';
+  if (f.type === 'image') return 'Your picture: PNG, JPEG or WebP';
   if (f.type === 'toggle' || f.type === 'boolean') return 'On or off';
   return f.max ? `Text, up to ${f.max} characters` : 'Text';
 }

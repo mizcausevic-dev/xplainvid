@@ -15,7 +15,7 @@ const norm = (v) => String(v ?? '').trim();
 export function contentFields(style) {
   const meta = STYLE_INTENTS[style.id] || {};
   return (style.fields || []).filter((f) => {
-    if (meta.neutral?.includes(f.key) || f.type === 'color' || f.type === 'bool') return false;
+    if (meta.neutral?.includes(f.key) || f.type === 'color' || f.type === 'bool' || f.type === 'image') return false;
     return f.type !== 'select' || !!meta.content?.includes(f.key);
   });
 }

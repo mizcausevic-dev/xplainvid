@@ -53,6 +53,10 @@ max-length strings, long single words, lists of 1..max items, numbers at min and
 - `p` = resolved payload (defaults merged with user input).
 - Build geometry, caches, offscreen canvases here. Setup runs again whenever payload or aspect changes.
 
+- An `image` field (default `''`) holds the user's picture. Read it with `ctx.images[key]` (null when there is none) and draw it with
+  `drawImageIn(g, img, x, y, w, h, { fit, radius, top })` from `engine/images.js`. Without a picture, show a neutral drawing that
+  states nothing: no invented names, numbers or results.
+
 Return an object:
 - `draw(g, t)`: 2D painter for the whole frame (2D styles) or the overlay on top of the 3D render (3D styles).
   For 2D styles you must paint the full background every frame.

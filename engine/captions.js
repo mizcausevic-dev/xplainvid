@@ -9,6 +9,7 @@ import { STYLE_INTENTS } from '../styles/intents.js';
 
 /** Extra room asked from styles that lay out inside ctx.safe, in pixels of the 1080 x 1080 / 1920 frame. */
 export const CAPTION_BAND = { '16:9': 90, '1:1': 90, '9:16': 200 };
+const LOGO_ROOM = 76; // a logo of a readable size and its margin
 export const CAPTION_LOOK = {
   bold: { weight: 800, family: 'sans', size: [52, 60], lh: 1.22 },
   minimal: { weight: 600, family: 'sans', size: [44, 50], lh: 1.25 },
@@ -32,9 +33,10 @@ export function repeatsScreen(style, payload, caption) {
  * Plan for one scene: null when no caption is drawn, else
  *   { lines, size, bottom, band, shift, scale }
  * bottom: y of the caption block's lower edge. band: extra safe-area inset for the style.
+ * With `logo`, the picture shrinks more and moves up less, so that the brand logo keeps its corner.
  * shift, scale: how far the picture moves up and shrinks (0 and 1 when it stays as it is).
  */
-export function captionPlan(style, scene, captions, aspect, W, H) {
+export function captionPlan(style, scene, captions, aspect, W, H, logo = false) {
   if (!captions.enabled || !scene.caption) return null;
   if (captions.repeats !== 'show' && repeatsScreen(style, scene.payload, scene.caption)) return null;
   const portrait = H > W, look = CAPTION_LOOK[captions.style] || CAPTION_LOOK.bold, base = look.size[portrait ? 1 : 0];
@@ -48,7 +50,8 @@ export function captionPlan(style, scene, captions, aspect, W, H) {
   for (const [free, band] of [[zone.free, 0], [zone.banded, CAPTION_BAND[aspect]]]) for (const lines of [2, 1]) if (free >= need(lines)) return plan(lines, band);
   const banded = zone.banded > zone.free, free = Math.max(zone.free, zone.banded), top = banded ? zone.bandedTop : zone.top;
   // move up into the empty space above the scene's text, then shrink whatever is still missing
-  const shift = Math.max(0, Math.min(need(1) - free, top - (portrait ? H * 0.07 : H * 0.03)));
+  const corner = logo ? Math.max(zone.tl || 0, zone.tr || 0) : 0, keep = corner >= LOGO_ROOM ? corner - LOGO_ROOM : Infinity;
+  const shift = Math.max(0, Math.min(need(1) - free, top - (portrait ? H * 0.07 : H * 0.03), keep));
   const scale = Math.min(1, (H - need(1)) / (H - free - shift));
   return plan(1, banded ? CAPTION_BAND[aspect] : 0, Math.round(shift), Math.round(scale * 1000) / 1000);
 }

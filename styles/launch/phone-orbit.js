@@ -1,6 +1,7 @@
 // Floating Phone Orbit: a sleek, generic smartphone floats in a plum studio. Its live app screen lists your
 // features; each feature card peels off the glass, orbits the device, then docks back before a hero angle
 // with the product name and CTA.
+import { drawImageIn } from '../../engine/images.js';
 import { drawIcon, iconFor } from './_shared.js';
 
 export default {
@@ -22,6 +23,7 @@ export default {
     { key: 'tagline', label: 'Tagline', type: 'text', max: 64 },
     { key: 'features', label: 'Feature cards', type: 'list', max: 5, maxLen: 26 },
     { key: 'cta', label: 'Call to action', type: 'text', max: 32 },
+    { key: 'image', label: 'Screenshot in the phone (portrait works best)', type: 'image' },
     { key: 'accent', label: 'Accent', type: 'color' },
   ],
   defaults: {
@@ -30,7 +32,7 @@ export default {
     tagline: 'Your whole day, beautifully in sync.',
     features: ['Smart daily planner', 'Deep focus timer', 'Shared family lists', 'Weekly insights', 'Private by design'],
     cta: 'Download free today',
-    accent: '#ff6a3d',
+    image: '', accent: '#ff6a3d',
   },
   prompt: 'Make a 14-second Floating Phone Orbit video for {title}: the phone rises into frame, its app cards ({features}) peel off and orbit it, dock back, and it ends on the hero angle with "{tagline}" and "{cta}".',
   sfx: (p) => {
@@ -41,7 +43,7 @@ export default {
     return cues;
   },
 
-  setup({ W, H, portrait, p, lib, THREE, kit, renderer }) {
+  setup({ W, H, portrait, p, lib, THREE, kit, renderer, images }) {
     const { ease, seg, clamp, lerp, text, rgba, mixColor, shade, fitText, fitParagraph, font, fillRoundRect, roundRect, onColor, window01, wobble } = lib;
     const A = p.accent;
     const feats = (p.features || []).filter((s) => String(s).trim().length).slice(0, 5);
@@ -169,6 +171,7 @@ export default {
     let peelState = new Array(N).fill(0);
     const screen = kit.canvasTexture(SPX, SPY, (g, w, h, t) => {
       g.fillStyle = UI.bg; g.fillRect(0, 0, w, h);
+      if (images.image) { drawImageIn(g, images.image, 0, 0, w, h); return; }
       // status bar + island
       text(g, '9:41', 62, 62, { size: 30, weight: 800, family: 'round', color: UI.ink, baseline: 'middle' });
       fillRoundRect(g, w / 2 - 80, 36, 160, 50, 25, '#050409');
@@ -195,7 +198,7 @@ export default {
       }
       g.restore();
       lib.ring(g, hx + 92, hy + 92, 50, 0.72 + 0.1 * Math.sin(t * 0.8), '#ffffff', 12, 'rgba(255,255,255,0.25)');
-      text(g, '+24%', hx + hw - 36, hy + 78, { size: 46, weight: 800, family: 'round', color: '#ffffff', align: 'right', baseline: 'middle' });
+      drawIcon(g, 'spark', hx + hw - 62, hy + 78, 48, '#ffffff', 4); // no number here: nobody stated one
       for (let b = 0; b < 6; b++) { const bh = 18 + ((b * 29) % 46); fillRoundRect(g, hx + hw - 200 + b * 28, hy + 150 - bh, 16, bh, 5, 'rgba(255,255,255,0.75)'); }
       // feature slots
       for (let i = 0; i < 5; i++) {

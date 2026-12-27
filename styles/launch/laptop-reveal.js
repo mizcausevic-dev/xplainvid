@@ -1,5 +1,7 @@
 // Studio Laptop Reveal: a machined laptop opens on a turntable under soft studio light.
 // Its live screen draws the product name; the camera orbits, then settles for the call-to-action line.
+import { drawImageIn } from '../../engine/images.js';
+
 export default {
   id: 'laptop-reveal',
   title: 'Studio Laptop Reveal',
@@ -15,13 +17,14 @@ export default {
     { key: 'title', label: 'Product name', type: 'text', max: 24 },
     { key: 'tagline', label: 'Tagline', type: 'text', max: 60 },
     { key: 'cta', label: 'Call to action', type: 'text', max: 44 },
+    { key: 'image', label: 'Screenshot on the screen (PNG, JPEG, WebP)', type: 'image' },
     { key: 'accent', label: 'Screen accent', type: 'color' },
   ],
-  defaults: { title: 'XplainVid', tagline: 'Explainer videos, rendered from code.', cta: 'Free and open source', accent: '#3b6cff' },
+  defaults: { title: 'XplainVid', tagline: 'Explainer videos, rendered from code.', cta: 'Free and open source', image: '', accent: '#3b6cff' },
   prompt: 'Make a 14-second Studio Laptop Reveal for {title}: the lid opens, the screen shows the product name, orbit once, finish on "{cta}".',
   sfx: () => [{ t: 0.8, id: 'whoosh' }, { t: 2.2, id: 'click' }, { t: 9.6, id: 'riser' }, { t: 11, id: 'ding' }],
 
-  setup({ W, H, portrait, p, lib, safe, THREE, kit, renderer }) {
+  setup({ W, H, portrait, p, lib, safe, THREE, kit, renderer, images }) {
     const { ease, seg, lerp, text, rgba, fitText, mixColor } = lib;
     const scene = new THREE.Scene();
     kit.envMap(renderer, scene, 0.6);
@@ -81,6 +84,7 @@ export default {
         g.strokeStyle = rgba(mixColor(p.accent, '#ffffff', i / 9), 0.55 - i * 0.05); g.lineWidth = k(10 - i); g.stroke();
       }
       const on = seg(t, 2.4, 3.4, ease.outCubic);
+      if (images.image) { g.globalAlpha = on; drawImageIn(g, images.image, 0, 0, w, h); g.globalAlpha = 1; return; }
       g.globalAlpha = on;
       const s = fitText(g, p.title, w * 0.8, k(200), 24, 900, 'sans');
       text(g, p.title, w / 2, h * 0.38, { size: s, weight: 900, color: '#ffffff', align: 'center', baseline: 'middle', tracking: -s * 0.02 });

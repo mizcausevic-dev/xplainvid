@@ -1,6 +1,7 @@
 // Frosted Glass Panels: three translucent UI layers float in depth over an aurora. The camera starts from the side,
 // where the layers read as a labelled stack, then swings to the front as they compress into one composed
 // interface. Feature callouts land on the parts they describe, and the product line closes the shot.
+import { drawImageIn } from '../../engine/images.js';
 import { drawIcon, iconFor } from './_shared.js';
 
 export default {
@@ -21,6 +22,7 @@ export default {
     { key: 'layers', label: 'Layer names (back to front)', type: 'list', max: 3, maxLen: 16 },
     { key: 'callouts', label: 'Feature callouts', type: 'list', max: 4, maxLen: 40 },
     { key: 'cta', label: 'Call to action', type: 'text', max: 34 },
+    { key: 'image', label: 'Screenshot on the back panel', type: 'image' },
     { key: 'accent', label: 'Accent', type: 'color' },
   ],
   defaults: {
@@ -29,7 +31,7 @@ export default {
     layers: ['Data', 'Workflows', 'Insights'],
     callouts: ['Live sync from 40+ sources', 'Drag-and-drop automations', 'Weekly briefs written for you', 'One workspace for every team'],
     cta: 'Start a free workspace',
-    accent: '#4fd8ff',
+    image: '', accent: '#4fd8ff',
   },
   prompt: 'Make a 14-second Frosted Glass Panels video for {title}: show the layers {layers} exploded from the side, swing to the front as they align, call out {callouts}, and end on "{tagline}" with "{cta}".',
   sfx: (p) => {
@@ -39,7 +41,7 @@ export default {
     return cues;
   },
 
-  setup({ W, H, portrait, p, lib, THREE, kit, renderer }) {
+  setup({ W, H, portrait, p, lib, THREE, kit, renderer, images }) {
     const { ease, seg, clamp, lerp, text, rgba, mixColor, shade, fitText, fitParagraph, font, fillRoundRect, roundRect, window01, wobble, onColor } = lib;
     const A = p.accent, V = '#9b6bff', P = '#ff6fb5', INK = '#eef6ff';
     const FAM = 'grotesk';
@@ -118,7 +120,6 @@ export default {
 
     // ---------- panel painters ----------
     const chartPts = Array.from({ length: 13 }, (_, i) => 0.25 + 0.55 * (i / 12) + 0.12 * Math.sin(i * 1.3) + 0.06 * Math.sin(i * 2.9 + 1));
-    const kpi = ['12.4k', '98.2%', '3.1s'];
     const chrome = (g, w, h, r, label, idx, t) => {
       // border + inner glow, shared by all layers
       const gr = g.createLinearGradient(0, 0, w, h);
@@ -143,6 +144,7 @@ export default {
       g.beginPath(); g.arc(46, 52, 18, 0, Math.PI * 2); g.fillStyle = A; g.fill();
       text(g, p.title, 80, 54, { size: ts, weight: 700, family: FAM, color: INK, baseline: 'middle', tracking: -0.5 });
       g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(24, 100, w - 48, 2);
+      if (images.image) { g.save(); g.globalAlpha = seg(t, 0.6, 1.8, ease.outCubic); drawImageIn(g, images.image, 24, 120, w - 48, h - 144, { radius: 26 }); g.restore(); return; }
       // chart
       const cx0 = portrait ? 40 : 110, cx1 = w - 40, cy0 = portrait ? 150 : 150, cy1 = portrait ? h * 0.46 : h * 0.66;
       if (!portrait) for (let i = 0; i < 5; i++) { g.globalAlpha = 0.5; drawIcon(g, ['layers', 'chart', 'users', 'clock', 'spark'][i], 55, 160 + i * 74, 34, i === 1 ? A : '#9fb3d9', 3); g.globalAlpha = 1; }
@@ -163,7 +165,7 @@ export default {
       for (let i = 0; i < 3; i++) {
         const x = (portrait ? 40 : cx0) + i * (kw + 16);
         fillRoundRect(g, x, ky, kw, kh, 22, 'rgba(255,255,255,0.07)', 'rgba(255,255,255,0.16)', 2);
-        text(g, kpi[i], x + 22, ky + kh * 0.5, { size: 44, weight: 700, family: FAM, color: i === 0 ? A : INK, baseline: 'middle', maxW: kw - 44 });
+        fillRoundRect(g, x + 22, ky + kh * 0.28, (kw - 44) * [0.62, 0.78, 0.5][i], 26, 8, i === 0 ? A : 'rgba(255,255,255,0.6)'); // shapes, not figures: nobody stated any
         fillRoundRect(g, x + 22, ky + kh - 26, (kw - 44) * (0.4 + 0.2 * i), 8, 4, 'rgba(255,255,255,0.18)');
       }
       if (portrait) {
@@ -202,7 +204,7 @@ export default {
       lib.ring(g, cx, cy, rr, 1, 'rgba(255,255,255,0.12)', 22);
       lib.ring(g, cx, cy, rr, k, A, 22);
       lib.ring(g, cx, cy, rr - 30, k * 0.62, V, 12, 'rgba(255,255,255,0.06)');
-      text(g, `${Math.round(k * 100)}%`, cx, cy + 2, { size: rr * 0.5, weight: 700, family: FAM, color: INK, align: 'center', baseline: 'middle' });
+      drawIcon(g, 'check', cx, cy, rr * 0.62, INK, 4);
       // bars
       const bx = cx + rr + 50, bw = w - bx - 40, n = 7;
       for (let i = 0; i < n; i++) {

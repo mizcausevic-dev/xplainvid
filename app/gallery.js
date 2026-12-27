@@ -537,8 +537,10 @@ function heroSelect(i, { focus = false } = {}) {
   frame.classList.add('is-loading');
   const tok = ++hero.token;
   hero.loaded = false; hero.loop?.pause(); hero.audio?.stop(); hero.audioTok++;
-  serial(hero, () => safeLoad(hero.stage, e.s, {}, '16:9')).then(() => {
+  // Behind an open preview nobody sees the hero, and drawing a 3D style there can hold up the page for seconds: wait for the close.
+  serial(hero, () => (M.open ? null : safeLoad(hero.stage, e.s, {}, '16:9'))).then(() => {
     if (tok !== hero.token) return;
+    if (M.open) { hero.later = true; return; }
     frame.classList.remove('is-loading');
     hero.loaded = true; hero.lastT = 0;
     hero.loop.seek(hero.want ? 0 : e.poster);
@@ -677,6 +679,7 @@ function closeModal() {
   if (back) back.focus({ preventScroll: false });
   M.trigger = null;
   serial(M, () => M.stage.dispose());
+  if (hero.later) { hero.later = false; heroSelect(hero.idx); }
   syncHero();
 }
 function step(dir) {
@@ -772,6 +775,7 @@ function fieldControl(f, value, idx) {
   const label = el('label', { for: id }, el('span', { text: str(f.label, 60) || f.key }));
   const wrap = el('div', { class: 'field' });
   const type = f.type || 'text';
+  if (type === 'image') { wrap.append(el('span', { class: 'label', text: str(f.label, 60) }), el('p', { class: 'hint', text: 'Open this style in Studio to put your own screenshot here.' })); return wrap; }
   if (type === 'bool') {
     const cb = el('input', { type: 'checkbox', id, role: 'switch' }); cb.checked = !!value;
     cb.addEventListener('change', () => setEdit(f.key, cb.checked));

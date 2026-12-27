@@ -46,7 +46,7 @@ export async function openSession({ verbose = false, browsers: nBrowsers = 1 } =
     return page;
   }
   /** Load a (validated) project into a page. Returns XVR.info. */
-  const load = (page, project, scale) => page.evaluate(([p, s]) => window.XVR.load(p, { scale: s }), [project, scale]);
+  const load = (page, project, scale, images) => page.evaluate(([p, s, i]) => window.XVR.load(p, { scale: s, images: i }), [project, scale, images]);
   const sinkUrl = (key) => `__xvr/${token}?k=${encodeURIComponent(key)}`;
   /** Render frame t on page and return its bytes (fmt rgba|png|webp|jpeg). */
   async function frame(page, t, fmt = 'rgba', quality = 0.92) {

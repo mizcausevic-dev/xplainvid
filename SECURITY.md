@@ -21,6 +21,14 @@ XplainVid is a static site with no backend, accounts or analytics. The security 
   listening for them and loosening the CSP on purpose.
 - **No network at runtime.** three.js, mp4-muxer and fonts are vendored. Uploaded images and audio stay local
   (object URLs, revoked after use) and exports are generated on the device.
+- **Pictures.** Only PNG, JPEG and WebP, recognized from their bytes, not their name. SVG is refused. Size limits are checked
+  before decoding, and the picture is drawn to a canvas and encoded again, which drops metadata and anything hidden after the
+  image. A project holds only an id. Pictures live in IndexedDB on the device and in project or brand files you save. They
+  are never uploaded and are left out of share links.
+- **Release notes.** Read as plain text by rules with bounded input. HTML, comments and link targets are dropped, and the
+  result goes through the same project check as everything else.
+- **GitHub Action.** Third-party actions are pinned to a full commit, the bundled workflow has read access only, no secret or token
+  is used, and release text reaches scripts through environment variables, never by substitution into a command.
 - **Deterministic styles.** Styles may not use timers, randomness, network or DOM APIs; `tools/check-style.mjs` and
   `tests/run.mjs` enforce it.
 - **Local tools.** `tools/serve.mjs` binds to 127.0.0.1, serves only the repository root (path traversal is

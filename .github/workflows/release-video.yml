@@ -1,0 +1,32 @@
+# When a release is published, render its notes as launch videos and attach them to this workflow run.
+# Copy this file into your own repository and replace `uses: ./` as the comment below says.
+name: Release video
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-video-${{ github.event.release.id }}
+  cancel-in-progress: true
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Release notes to video
+        uses: ./ # in your repository: mizcausevic-dev/xplainvid@<full commit id>
+        with:
+          notes: ${{ github.event.release.body }}
+          title: ${{ github.event.release.name }}
+          tag: ${{ github.event.release.tag_name }}
+          # brand: .github/brandkit.json

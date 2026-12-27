@@ -4,7 +4,7 @@
 //   window.XVR = {
 //     ready,                       // Promise<info> resolved after the first project loads (rejects on an invalid project)
 //     info,                        // { duration, fps, frames, width, height, aspect, scale, title, mood, scenes, warnings }
-//     load(project, { scale }),    // (re)load a project; returns info
+//     load(project, { scale, images }), // (re)load a project; images: { id: data URL } from a project file; returns info
 //     renderAt(t),                 // Promise<null | error string>; draws the exact frame for global time t
 //     soundtrackWav(),             // Promise<base64 WAV> (renderSoundtrack + audioBufferToWav)
 //     frameBase64(fmt, quality),   // base64 of the current frame: 'png' | 'webp' | 'jpeg' | 'rgba' (raw pixels)
@@ -19,6 +19,7 @@
 import { Composer, validateProject, ensureThree } from '../engine/compose.js';
 import { renderSoundtrack, audioBufferToWav } from '../engine/audio.js';
 import { decodePayload } from '../engine/core.js';
+import { getImage, imageIds, remapImages, unpackImages } from '../engine/images.js';
 import { STYLE_MAP } from '../styles/index.js';
 
 const canvas = document.getElementById('out');
@@ -33,8 +34,10 @@ ready.catch(() => {});
 
 const clampScale = (s) => Math.min(4, Math.max(0.05, Number(s) || 0.5));
 
-async function load(project, { scale = 0.5 } = {}) {
-  const v = validateProject(project);
+async function load(project, { scale = 0.5, images } = {}) {
+  const v = validateProject(project), pics = await unpackImages(images);
+  remapImages(v.project, pics.map, STYLE_MAP);
+  for (const id of imageIds(v.project, STYLE_MAP)) if (!getImage(id)) pics.errors.push('A picture this project uses is not in the file, so it is left out.');
   if (!v.project.scenes.length) {
     const err = new Error(`Invalid project: ${v.errors.join(' ') || 'it has no scenes.'}`);
     settle.fail(err);
@@ -51,7 +54,7 @@ async function load(project, { scale = 0.5 } = {}) {
     duration: composer.duration, fps: p.fps, frames: Math.max(1, Math.round(composer.duration * p.fps)),
     width: canvas.width, height: canvas.height, aspect: p.aspect, scale: composer.scale, title: p.title, mood: composer.mood,
     scenes: composer.timeline.map((e) => ({ style: e.style.id, tech: e.style.tech, start: e.start, duration: e.duration })),
-    warnings: v.errors,
+    warnings: v.errors, imageErrors: pics.errors,
   };
   setStatus(`Ready: ${p.title} (${composer.duration.toFixed(2)} s, ${canvas.width}x${canvas.height})`);
   settle.ok(XVR.info);

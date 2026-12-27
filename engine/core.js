@@ -3,6 +3,7 @@
 // WebGL renderer and are composited into the 2D output canvas, then the style's 2D overlay runs.
 
 import lib from './lib.js';
+import { getImage, isImageId } from './images.js';
 
 // Null-prototype + frozen: a lookup like ASPECTS['constructor'] or ASPECTS['__proto__'] is undefined, so untrusted
 // aspect strings from URLs, share links or project files can never pass as a valid aspect.
@@ -48,6 +49,7 @@ export function resolvePayload(style, input = {}) {
     else if (f.type === 'color') { if (/^#[0-9a-f]{6}$/i.test(String(v))) out[f.key] = String(v); }
     else if (f.type === 'select') { if ((f.options || []).some((o) => (o.value ?? o) === v)) out[f.key] = v; }
     else if (f.type === 'bool') out[f.key] = !!v;
+    else if (f.type === 'image') out[f.key] = isImageId(v) ? v : ''; // the id of a picture in engine/images.js
     else out[f.key] = String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').slice(0, f.max ?? 120);
   }
   return out;
@@ -108,7 +110,8 @@ function withoutText(fn) {
  * scale = output pixels per logical pixel (logical canvas is 1920x1080 or 1080x1920).
  */
 export class Stage {
-  constructor(canvas, { aspect = '16:9', scale = 0.5, captionBand = 0, plain = false } = {}) {
+  constructor(canvas, { aspect = '16:9', scale = 0.5, captionBand = 0, plain = false, brandFont = '' } = {}) {
+    this.brandFont = brandFont; // a key of lib.FONTS that replaces the plain text families
     this.plain = plain; // true: draw the style without any of its text (set before load)
     this.captionBand = captionBand; // extra room at the bottom that the style should keep free for a caption
     this.canvas = canvas; this.aspect = isAspect(aspect) ? aspect : '16:9'; this.scale = scale;
@@ -130,13 +133,15 @@ export class Stage {
     this.style = style; this.aspect = isAspect(aspect) ? aspect : this.aspect; this._size();
     this.payload = resolvePayload(style, payload); this.error = null;
     await loadFonts(JSON.stringify(this.payload));
-    const ctx = { W: this.W, H: this.H, aspect: this.aspect, portrait: this.H > this.W, p: this.payload, lib, safe: this._safe(), duration: style.duration };
+    const ctx = { W: this.W, H: this.H, aspect: this.aspect, portrait: this.H > this.W, p: this.payload, lib, safe: this._safe(), duration: style.duration,
+      images: Object.fromEntries((style.fields || []).filter((f) => f.type === 'image').map((f) => [f.key, getImage(this.payload[f.key])])) };
     try {
       if (style.tech === '3d') {
         const t3 = await loadThree();
         ctx.THREE = t3.THREE; ctx.kit = t3.kit; ctx.renderer = getRenderer();
       }
-      this.inst = (await (this.plain ? withoutText(() => style.setup(ctx)) : style.setup(ctx))) || {};
+      const setup = () => lib.withFont(this.brandFont, () => style.setup(ctx));
+      this.inst = (await (this.plain ? withoutText(setup) : setup())) || {};
     } catch (e) { this.error = e; console.error(`[xplainvid] setup failed for ${style.id}:`, e); this.inst = null; }
     return this;
   }
@@ -145,7 +150,7 @@ export class Stage {
   async setAspect(aspect) { return this.load(this.style, this.payload, aspect); }
   setScale(scale) { this.scale = scale; this._size(); }
   /** Render frame at time t (seconds) into the output canvas. */
-  render(t) { return this.plain ? withoutText(() => this._render(t)) : this._render(t); }
+  render(t) { return lib.withFont(this.brandFont, () => (this.plain ? withoutText(() => this._render(t)) : this._render(t))); }
   _render(t) {
     const { g, W, H, scale } = this; this.lastT = t;
     this._size();
@@ -199,8 +204,10 @@ export class Stage {
 /** Simple player loop around a Stage (for previews). Honors prefers-reduced-motion via `paused`. */
 export class Loop {
   constructor(stage, { onTick } = {}) { this.stage = stage; this.t = 0; this.playing = false; this.onTick = onTick; this.speed = 1; this._raf = 0; this._last = 0; }
-  play() { if (this.playing) return; this.playing = true; this._last = performance.now(); const step = (now) => { if (!this.playing) return; const dt = Math.min(0.1, (now - this._last) / 1000); this._last = now; this.t += dt * this.speed; if (this.t >= this.stage.duration) this.t = this.t % this.stage.duration; this.stage.render(this.t); this.onTick?.(this.t); this._raf = requestAnimationFrame(step); }; this._raf = requestAnimationFrame(step); }
-  pause() { this.playing = false; cancelAnimationFrame(this._raf); }
+  play() { if (this.playing) return; this.playing = true; this._last = performance.now(); const step = (now) => { if (!this.playing) return; const dt = Math.min(0.1, (now - this._last) / 1000); this._last = now; this.t += dt * this.speed; if (this.t >= this.stage.duration) this.t = this.t % this.stage.duration; const t0 = performance.now(); this.stage.render(this.t); this.onTick?.(this.t); if (this.playing) this._next(step, performance.now() - t0); }; this._raf = requestAnimationFrame(step); }
+  /** Without a graphics card a 3D frame can take most of a second. Rest as long as the frame took, so clicks and scrolling still get through. */
+  _next(step, cost) { if (cost < 50) this._raf = requestAnimationFrame(step); else this._rest = setTimeout(() => { if (this.playing) this._raf = requestAnimationFrame(step); }, Math.min(cost, 400)); }
+  pause() { this.playing = false; cancelAnimationFrame(this._raf); clearTimeout(this._rest); }
   seek(t) { this.t = lib.clamp(t, 0, this.stage.duration); this.stage.render(this.t); this.onTick?.(this.t); }
   toggle() { this.playing ? this.pause() : this.play(); }
 }

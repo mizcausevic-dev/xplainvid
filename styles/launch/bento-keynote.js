@@ -1,6 +1,7 @@
 // Bento Keynote: a keynote-style bento grid on warm paper. The camera starts tight on the headline tile, pulls
 // back as stat, chart, ring, feature and CTA tiles land one by one, spotlights them in turn, then the
 // headline tile expands into a dark full-frame closing card.
+import { drawImageIn } from '../../engine/images.js';
 import { drawIcon, iconFor, parseStat, statAt, fitWords } from './_shared.js';
 
 export default {
@@ -27,6 +28,7 @@ export default {
     { key: 'chartLabel', label: 'Bar chart label', type: 'text', max: 28 },
     { key: 'features', label: 'Features', type: 'list', max: 3, maxLen: 26 },
     { key: 'cta', label: 'Call to action', type: 'text', max: 24 },
+    { key: 'image', label: 'Screenshot instead of the chart', type: 'image' },
     { key: 'accent', label: 'Accent', type: 'color' },
   ],
   defaults: {
@@ -39,12 +41,12 @@ export default {
     chartLabel: 'Weekly active projects',
     features: ['Instant previews', 'Private by default', 'AI code review'],
     cta: 'Available today',
-    accent: '#ff5b1f',
+    image: '', accent: '#ff5b1f',
   },
   prompt: 'Make a 13-second Bento Keynote for "{title}": tiles reveal {stat1} {stat1Label}, {stat2} {stat2Label}, {stat3} {stat3Label}, a {chartLabel} bar chart and features {features}, then the headline tile expands with "{tagline}" and "{cta}".',
   sfx: () => [{ t: 0.1, id: 'swell' }, { t: 1.3, id: 'whoosh' }, ...[1.5, 2.0, 2.5, 3.0, 3.5, 4.0].map((t) => ({ t, id: 'pop' })), { t: 5.2, id: 'tick' }, { t: 6.4, id: 'tick' }, { t: 7.6, id: 'tick' }, { t: 8.8, id: 'tick' }, { t: 9.6, id: 'riser' }, { t: 10.5, id: 'impact' }],
 
-  setup({ W, H, portrait, p, lib }) {
+  setup({ W, H, portrait, p, lib, images }) {
     const { ease, seg, clamp, lerp, text, font, rgba, mixColor, shade, fitText, fitParagraph, fillRoundRect, roundRect, radialGlow, onColor, ring } = lib;
     const A = p.accent, INK = '#141414', MUTED = '#77736b', PAPER = '#f3f1ec', B2 = '#2f5bff';
     const S = lib.safeArea(W, H);
@@ -112,6 +114,7 @@ export default {
         labelText(g, p.stat2Label, r.x + pad, r.y + r.h - pad - 8, r.w - pad * 2, portrait ? 26 : 24, 'rgba(255,255,255,0.62)');
       },
       bars(g, r, k, t) {
+        if (images.image) { const a = g.globalAlpha; g.globalAlpha = a * seg(k, 0.1, 0.6, ease.outCubic); drawImageIn(g, images.image, r.x + 14, r.y + 14, r.w - 28, r.h - 28, { radius: 24 }); g.globalAlpha = a; return; }
         labelText(g, p.chartLabel, r.x + pad, r.y + pad + 14, r.w * 0.6, portrait ? 28 : 26, INK);
         // legend + live badge
         const lx = r.x + r.w - pad;

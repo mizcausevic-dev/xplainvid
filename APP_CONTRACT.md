@@ -83,7 +83,19 @@ filled from the script or left blank, a style with a `topic` needs evidence of t
 specific in it gets a typographic style. `tests/scripts.mjs` has 20 scripts that check this. Replies pasted into "Improve with your
 AI" go through `validateProject`, and their `origin` marks are dropped.
 
+## Release notes, brand and pictures
+- `planRelease(markdown, over)` (`engine/release.js`) returns `{ release, plan, missing }`. `plan` has the shape `planScript` returns, so
+  Studio's review step and `scenesFromPlan(plan, picks)` handle both. `tests/releases.mjs` holds the notes it is checked on.
+- `project.brand` = `{ accent, accent2, font, logo, showLogo, plate }`, checked by `cleanBrand`. `applyBrand(project, kit)` returns a new project.
+  The kit itself also has `name, url, cta` and is stored under `xv.brand.v1`.
+- A picture value is an id, `img-<16 hex>`. The pixels are in `engine/images.js` for the life of the page and in IndexedDB through
+  `app/image-store.js`. Saved project files, brand files and `XVR.load` take an `images` map of id to data URL; `unpackImages` checks each one.
+  `encodePayload` for a share link must run on a copy with every id removed.
+- `toSrt(project)`, `zip(files)` (stored, not compressed) and `posterTime(project, index)` serve "Export all formats" and `tools/release.mjs`.
+- `captionPlan(..., logo)`: pass `true` when a logo is shown, so a caption leaves its corner alone. `logoPlace` returns null when there is no room.
+
 ## URL conventions
+- Release notes dialog: `studio.html#release`.
 - Gallery deep link: `index.html#style=<id>` (optionally `&aspect=9:16&p=<base64url payload>`) opens the preview modal.
 - Studio: `studio.html#project=<base64url project JSON>` or `studio.html#style=<id>&p=<payload>` (seeds a 1-scene project).
 - Thumbnails: `thumbs.html#style=<id>&t=<seconds>`.

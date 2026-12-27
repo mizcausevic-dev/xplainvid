@@ -99,12 +99,12 @@ function numOpt(o, k, { min, max, int = false, def }) {
   if (!Number.isFinite(n) || n < min || n > max || (int && !Number.isInteger(n))) throw new CliError(`--${k} must be ${int ? 'an integer' : 'a number'} between ${min} and ${max} (got "${o[k]}").`);
   return n;
 }
-function readJsonFile(file, what) {
+function readJsonFile(file, what, max = 2_000_000) {
   const p = resolve(file);
   if (!existsSync(p)) throw new CliError(`${what} file not found: ${file}`);
   const st = statSync(p);
   if (!st.isFile()) throw new CliError(`${what} path is not a file: ${file}`);
-  if (st.size > 2_000_000) throw new CliError(`${what} file is too large (${fmtBytes(st.size)}, max 2 MB).`);
+  if (st.size > max) throw new CliError(`${what} file is too large (${fmtBytes(st.size)}, max ${max / 1e6} MB).`);
   return parseJson(readFileSync(p, 'utf8'), `${what} file ${file}`);
 }
 function parseJson(text, what) {
@@ -167,13 +167,14 @@ function printList(STYLES, { json, collection }) {
 // ------------------------------------------------------------------ project
 function buildProject(o, R) {
   const warnings = [], notes = []; // notes explain a choice; only warnings fail --strict
-  let project;
+  let project, images;
   if (o.project) {
     if (o.style || o.payload || o['payload-file']) throw new CliError('Use either --project or --style/--payload, not both.');
-    project = readJsonFile(o.project, 'Project');
+    project = readJsonFile(o.project, 'Project', 26_000_000);
     if (project === null || typeof project !== 'object' || Array.isArray(project)) throw new CliError('A project must be a JSON object with a "scenes" list.');
     if (o.duration) warnings.push('--duration is ignored with --project (set each scene\'s duration in the file).');
-    project = { ...project };
+    ({ images, ...project } = project); // pictures are checked and re-encoded in the page
+    if (JSON.stringify(project).length > 2_000_000) throw new CliError('The project is too large without its pictures (max 2 MB).');
   } else {
     if (!o.style) throw new CliError('Nothing to render. Pass --style <id> or --project <file>. List styles with --list.');
     const style = R.getStyle(o.style);
@@ -210,7 +211,7 @@ function buildProject(o, R) {
   for (const r of R.sampleReport(v.project)) warnings.push(`Scene ${r.index + 1} (${r.style}) still shows sample content: ${r.fields.map((f) => (f.key === R.CAPTION_KEY ? 'caption' : f.key)).join(', ')}. Set each field, or use "" to leave it blank.`);
   if (v.project.captions.enabled && v.project.captions.repeats !== 'show') v.project.scenes.forEach((s, i) => { if (s.caption && R.repeatsScreen(R.getStyle(s.style), s.payload, s.caption)) notes.push(`Scene ${i + 1}: the caption repeats words the scene already shows, so it is not drawn. Set captions.repeats to "show" in the project to draw it.`); });
   if (!v.project.scenes.length) throw new CliError(`The project has no renderable scenes.${v.errors.length ? '\n  - ' + v.errors.join('\n  - ') : ''}`);
-  return { project: v.project, warnings, notes };
+  return { project: v.project, images, warnings, notes };
 }
 
 // ------------------------------------------------------------------ main
@@ -233,7 +234,7 @@ async function main() {
     return EXIT.OK;
   }
 
-  const { project, warnings, notes } = buildProject(o, R);
+  const { project, images, warnings, notes } = buildProject(o, R);
   for (const w of warnings) log(`warning: ${w}`);
   for (const n of notes) log(`note: ${n}`);
   if (o.strict && warnings.length) throw new CliError(`--strict: ${warnings.length} warning(s) above.`);
@@ -278,8 +279,10 @@ async function main() {
 
   try {
     const pages = await Promise.all(Array.from({ length: workers }, (_, i) => session.newPage(i)));
-    const infos = await Promise.all(pages.map((p) => session.load(p, project, scale)));
+    const infos = await Promise.all(pages.map((p) => session.load(p, project, scale, images)));
     const info = infos[0];
+    for (const w of info.imageErrors) log(`warning: ${w}`);
+    if (o.strict && info.imageErrors.length) throw new CliError(`--strict: ${info.imageErrors.length} picture problem(s) above.`);
     if (o.verbose) log(`render target: ${info.width}x${info.height}, ${info.duration.toFixed(3)} s, ${info.frames} frames, mood ${info.mood}, ${workers} worker(s)`);
 
     // ---- single still
@@ -310,7 +313,7 @@ async function main() {
     let write, finishSink;
     if (framesDir) {
       mkdirSync(framesDir, { recursive: true });
-      writeFileSync(join(framesDir, 'project.json'), JSON.stringify(project, null, 2));
+      writeFileSync(join(framesDir, 'project.json'), JSON.stringify(images ? { ...project, images } : project, null, 2));
       write = async (i, buf) => writeFileSync(join(framesDir, `frame_${String(i).padStart(5, '0')}.png`), buf);
       finishSink = async () => {};
     } else {
