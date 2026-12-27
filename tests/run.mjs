@@ -298,6 +298,7 @@ describe('release notes to video', () => {
     for (const id of used) assert.doesNotMatch(readFileSync(join(ROOT, 'styles', STYLE_MAP[id].collection, `${id}.js`), 'utf8'), /text\(g, `[^`]*(hashString|\.int\()/, id);
   });
   it('says what is missing, and makes nothing from nothing', () => {
+    for (const code of ['```js\nconst enabled = true;\n```', '```diff\n- a = 1\n+ a = 2\n```', '```\n```', '```js\n\n```']) { const { plan } = planRelease(`# Zed v1.2.3\n- Added dark mode\n\n${code}`); assert.ok(plan.length && plan.every((l) => l.options.length), 'a code block without telling words around it'); }
     assert.equal(planRelease('').plan.length, 0); assert.match(planRelease('  \n').missing[0], /No changes/);
     const m = planRelease('- One small thing').missing.join(' '); assert.match(m, /product name/); assert.match(m, /version/); assert.match(m, /link/i);
     for (const junk of [null, undefined, 42, {}, '#'.repeat(70000), '- '.repeat(40000), '```'.repeat(999), '['.repeat(30000), '!['.repeat(30000), '<!--'.repeat(15000), '[a]('.repeat(15000), '1 '.repeat(30000), '**'.repeat(30000), '<'.repeat(60000)]) { const t = performance.now(); planRelease(junk); assert.ok(performance.now() - t < 1500, `slow on ${String(junk).slice(0, 6)}`); }
@@ -785,6 +786,9 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     const [dl] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => document.querySelector('[data-act="save"]').click())]), file = JSON.parse(readFileSync(await dl.path(), 'utf8')); assert.deepEqual(Object.keys(file.images).sort(), [id, p.brand.logo].sort());
     // still there after a reload, and in a fresh browser from the file alone
     await page.waitForTimeout(700); await page.goto(`${srv.url}/studio.html`); await ready(); await page.locator('#scene-list > *').nth(3).click(); await page.waitForSelector('[data-field="image"] img');
+    // opening a link over the project keeps its pictures: it is one Undo away
+    await page.goto('about:blank'); await page.goto(`${srv.url}/studio.html#style=swiss-grid`); await ready(); assert.equal((await project()).scenes.length, 1); await page.click('#btn-undo');
+    assert.equal((await project()).scenes[3].payload.image, id); assert.ok(await page.evaluate(async (i) => !!(await import('./engine/images.js')).getImage(i), id), 'the pictures of the project before the link are kept');
     const other = await browser.newContext(), page2 = await other.newPage(); await page2.goto(`${srv.url}/studio.html`); await page2.waitForFunction(() => document.body.classList.contains('is-ready'));
     await page2.setInputFiles('#file-json', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) }); await page2.waitForSelector('#scene-list > :nth-child(4)');
     assert.ok(await page2.evaluate(async () => { const { getImage } = await import('./engine/images.js'), q = window.XVStudio.project; return !!getImage(q.scenes[3].payload.image) && !!getImage(q.brand.logo); }), 'pictures come back from the project file'); await other.close();

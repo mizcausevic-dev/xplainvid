@@ -1364,7 +1364,9 @@ function bind() {
 async function boot() {
   loadInitial();
   BRAND = createBrandKit({ $, h, icon, field, counterFor, segControl, switchRow, toast, store, slug, openDialog, canApply: () => project.scenes.length > 0, onApply: applyKit });
-  const lost = await restoreImages([...imageIds(project, STYLE_MAP), ...(BRAND.kit.logo ? [BRAND.kit.logo] : [])]);
+  const inUse = new Set([...imageIds(project, STYLE_MAP), ...(BRAND.kit.logo ? [BRAND.kit.logo] : [])]);
+  const undoable = hist.past.flatMap((s) => imageIds(JSON.parse(s).project, STYLE_MAP)); // a link opened over a project: that project is one Undo away
+  const lost = (await restoreImages([...new Set([...inUse, ...undoable])])).filter((id) => inUse.has(id));
   bind();
   comp.onStageReady = () => { if (!playing) requestDraw(); };
   renderHeader(); renderSceneList(); renderTimeline(); renderInspector(); renderProjectPane(); syncEmpty(); updateSaveState(); setMuted(true);

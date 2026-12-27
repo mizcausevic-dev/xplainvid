@@ -64,7 +64,7 @@ const TOPICS = {
   mobile: /\b(iphone|ipad|ios|android|app store|google play|mobile app|on your phone)\b/i,
   code: /\b(refactor|pull request|function|commit|diff|codebase)\b/i,
 };
-const hasTopic = (topic, script, facts) => (topic === 'software' && facts.command ? true : TOPICS[topic] ? TOPICS[topic].test(script) : false);
+const hasTopic = (topic, script, facts) => ((topic === 'software' && facts.command) || (topic === 'code' && facts.code) ? true : TOPICS[topic] ? TOPICS[topic].test(script) : false);
 
 // ---------------------------------------------------------------- one line -> intent + facts
 const CTA = /^(?:so\s+|then\s+|now\s+|ready\?\s+)?(start|try|get|sign up|join|book|download|visit|install|donate|give|subscribe|register|enrol|enroll|call|order|follow|learn|see|read|apply|volunteer|shop|contact|reserve|stop by|come|star|grab|request|claim|schedule|find|add|save your|bring|support|pre-?order)\b/iu;
@@ -328,6 +328,7 @@ export function optionsFor(line, { used = [], src = '' } = {}) {
     const clipped = Object.values(payload).flat().some((v) => /…$/.test(v)) ? 6 : 0; // a look that fits the whole line beats one that cuts it
     options.push({ style: id, payload, rank: table[id] - tired - clipped });
   }
+  if (!options.length) return optionsFor({ ...line, intent: 'statement' }, { used, src }); // nothing tells this intent: show the line plainly
   options.sort((a, b) => b.rank - a.rank || FILLABLE.indexOf(a.style) - FILLABLE.indexOf(b.style));
   used.push(options[0].style);
   return options.slice(0, 4).map(({ style, payload }) => ({ style, payload }));
