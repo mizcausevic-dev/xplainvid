@@ -4,6 +4,7 @@ import { ASPECTS, isAspect, Stage, encodePayload, decodePayload, lib } from '../
 import { STYLES, STYLE_MAP, COLLECTIONS } from '../styles/index.js';
 import { Composer, validateProject, emptyProject, makeScene, loadStage, resolveMood, autoMood, TRANSITIONS, TRANSITION_TIME, CAPTION_STYLES, CAPTION_POSITIONS, LIMITS, FPS_OPTIONS } from '../engine/compose.js';
 import { AudioPreview, renderSoundtrack, MOODS, MOOD_INFO } from '../engine/audio.js';
+import { track } from './events.js';
 import { exportVideo, probeExport, exportCapabilities, downloadBlob, defaultBitrate } from '../engine/export.js';
 
 const { clamp } = lib;
@@ -1099,6 +1100,7 @@ async function startExport() {
         say(p, `${ph}, ${Math.floor(p * 100)} percent${eta.replace(' · ', ', ')}`);
       },
     });
+    track('mp4_exported', { source: 'studio', ext: res.ext });
     EXP.result = res; EXP.url = URL.createObjectURL(res.blob);
     const v = $('exp-video'); v.src = EXP.url; v.style.aspectRatio = `${res.width} / ${res.height}`;
     const info = $('exp-info'); info.replaceChildren();
@@ -1233,5 +1235,10 @@ async function boot() {
   if (sel > 0) selectScene(sel, { inspector: false });
   window.XVStudio = { get project() { return project; }, get t() { return t; }, comp, seek, play, pause, ready: true };
   document.body.classList.add('is-ready');
+  track('studio_opened');
+  // Say what this browser cannot export before anyone spends time editing.
+  EXP.caps = await probeExport();
+  if (!EXP.caps.mp4) toast('This browser cannot export MP4. Use a current Chrome, Edge or Safari to export.', { tone: 'error', timeout: 12000 });
+  else if (!EXP.caps.audio) toast('This browser exports MP4 without the soundtrack. Use a current Chrome, Edge or Safari to include it.', { timeout: 12000 });
 }
 boot().catch((e) => { console.error(e); toast(`Studio failed to start: ${e.message}`, { tone: 'error', timeout: 10000 }); });

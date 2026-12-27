@@ -309,7 +309,7 @@ it in the collection's `index.js`; then:
 ```bash
 node tools/check-style.mjs <id>      # errors, blank frames, motion, determinism, cost + 16:9, 9:16 and 1:1 contact sheets in tests/out/
 node tools/posters.mjs <id>          # gallery posters
-node tools/catalog.mjs               # README catalog
+node tools/catalog.mjs               # README catalog, llms.txt and sitemap.xml
 npm test
 ```
 
@@ -321,7 +321,7 @@ Open the contact sheets and look at them: a style is done when it passes and all
 npm test                         # unit + sanitizer + registry contract + e2e pages + CLI render (≈1 min)
 XV_SKIP_E2E=1 npm test           # without a browser
 npm run check                    # visual QA of every style (contact sheets in tests/out/)
-node tools/catalog.mjs --check   # README catalog in sync with the registry
+node tools/catalog.mjs --check   # README catalog, llms.txt and sitemap.xml in sync with the registry
 ```
 
 The browser tests load every page and fail on any console error (including CSP violations), exercise hostile
@@ -331,7 +331,8 @@ ffprobe (codec, size, frame count, duration, audio).
 ## Deployment
 
 The repository root is the site. `.github/workflows/pages.yml` deploys it to GitHub Pages on every push to `main`
-(Settings → Pages → Source: GitHub Actions). All URLs are relative, so it works on a project sub-path.
+(Settings → Pages → Source: GitHub Actions). All page URLs are relative, so it works on a project sub-path. A fork
+should change the site address in `tools/catalog.mjs`, `robots.txt` and the canonical, Open Graph and JSON-LD tags of `index.html`.
 `.github/workflows/ci.yml` runs the tests, the catalog and poster freshness checks (`node tools/posters.mjs --check`)
 and the style QA in all three aspects (Node 22, Playwright Chromium, ffmpeg).
 After adding or changing styles, run `node tools/posters.mjs` and `node tools/catalog.mjs` and commit the results.

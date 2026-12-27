@@ -7,3 +7,5 @@ Disallow: /render.html
 Disallow: /player.html
 Disallow: /tests/
 Disallow: /tools/
+
+Sitemap: https://mizcausevic-dev.github.io/xplainvid/sitemap.xml

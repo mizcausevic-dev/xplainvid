@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Regenerates the style catalog table in README.md between <!-- catalog:start --> and <!-- catalog:end -->.
-//   node tools/catalog.mjs          rewrite README.md
-//   node tools/catalog.mjs --check  exit 1 if README.md is out of date (for CI)
+// Regenerates everything derived from the style registry: the README.md catalog (between <!-- catalog:start --> and
+// <!-- catalog:end -->), llms.txt (the catalog for AI agents, https://llmstxt.org) and sitemap.xml.
+//   node tools/catalog.mjs          rewrite the files
+//   node tools/catalog.mjs --check  exit 1 if any of them is out of date (for CI)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,10 +32,44 @@ const readme = readFileSync(README, 'utf8');
 const a = readme.indexOf(START), b = readme.indexOf(END);
 if (a < 0 || b < a) { console.error(`README.md needs ${START} and ${END} markers.`); process.exit(2); }
 const next = readme.slice(0, a) + block + readme.slice(b + END.length);
+
+// Absolute URLs: sitemaps require them, and agents often read llms.txt away from the site. A fork changes this one line
+// (plus the canonical, Open Graph and JSON-LD URLs in index.html and the Sitemap line in robots.txt).
+const SITE = 'https://mizcausevic-dev.github.io/xplainvid/';
+const REPO = 'https://github.com/mizcausevic-dev/xplainvid';
+const one = (x) => String(x).replace(/\s+/g, ' ').trim();
+const llms = ['# XplainVid', '',
+  `> Open-source (MIT) library of ${STYLES.length} explainer-video styles rendered from pure code. Every frame is a function of time and a JSON payload, so the same input always gives the same video. Preview, edit and export MP4 in the browser, or render with the CLI. Styles come with a procedural soundtrack, and every style works in 16:9, 9:16 and 1:1.`, '',
+  '## Use it', '',
+  `- [Style gallery](${SITE}): preview and edit any style, then export MP4 in the browser`,
+  `- [Studio](${SITE}studio.html): multi-scene editor with captions, music, voice-over and 1080p or 4K export`,
+  `- [Thumbnail maker](${SITE}thumbs.html): thumbnails in the same styles`,
+  `- [Agent skill](${SITE}skill/xplainvid/SKILL.md): step-by-step instructions for coding agents, from brief to rendered MP4`,
+  `- [Source and README](${REPO}): setup, CLI reference and contracts`, '',
+  '## Render from the command line', '',
+  `The CLI runs from a clone of ${REPO} (it is not an npm package). It needs Node 20+, ffmpeg and Playwright's Chromium.`, '',
+  '- `node tools/render.mjs --list --json`: every style as JSON',
+  '- `node tools/render.mjs --describe <id>`: editable fields, defaults and an example scene',
+  "- `node tools/render.mjs --style <id> --payload '<json>' --out video.mp4`: render one style",
+  '- `node tools/render.mjs --project project.json --out video.mp4`: render a multi-scene project', ''];
+for (const c of COLLECTIONS) {
+  const list = STYLES.filter((x) => x.collection === c.id);
+  if (!list.length) continue;
+  llms.push(`## ${one(c.title)}`, '', ...list.map((x) => `- [${one(x.title)}](${SITE}#style=${x.id}): \`${x.id}\`, ${x.tech.toUpperCase()}, ${x.duration} s. ${one(x.tagline)}`), '');
+}
+const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${['', 'studio.html', 'thumbs.html'].map((x) => `  <url><loc>${SITE}${x}</loc></url>`).join('\n')}
+</urlset>
+`;
+
+const files = [['README.md', next], ['llms.txt', llms.join('\n')], ['sitemap.xml', sitemap]];
+const current = (f) => (existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f), 'utf8') : null);
+const stale = files.filter(([f, body]) => current(f) !== body);
 if (process.argv.includes('--check')) {
-  if (next !== readme) { console.error('README.md catalog is out of date. Run: node tools/catalog.mjs'); process.exit(1); }
-  console.log(`README.md catalog is up to date (${STYLES.length} styles).`);
+  if (stale.length) { console.error(`${stale.map(([f]) => f).join(', ')} out of date. Run: node tools/catalog.mjs`); process.exit(1); }
+  console.log(`README.md catalog, llms.txt and sitemap.xml are up to date (${STYLES.length} styles).`);
 } else {
-  writeFileSync(README, next);
-  console.log(`README.md catalog updated: ${STYLES.length} styles.`);
+  for (const [f, body] of stale) writeFileSync(join(ROOT, f), body);
+  console.log(`${stale.length ? `Updated ${stale.map(([f]) => f).join(', ')}` : 'Already up to date'}: ${STYLES.length} styles.`);
 }
