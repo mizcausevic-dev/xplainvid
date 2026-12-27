@@ -8,20 +8,22 @@
 <meta name="description" content="A free, open-source library of code-rendered explainer-video styles. Preview live, edit every line, and export MP4 right in your browser. No servers, no render bills." />
 <meta name="theme-color" content="#08080b" />
 <meta name="color-scheme" content="dark light" />
-<link rel="canonical" href="./" />
+<link rel="canonical" href="https://mizcausevic-dev.github.io/xplainvid/" />
 <link rel="icon" href="logo.svg" type="image/svg+xml" />
 <meta property="og:type" content="website" />
+<meta property="og:url" content="https://mizcausevic-dev.github.io/xplainvid/" />
 <meta property="og:site_name" content="XplainVid" />
 <meta property="og:title" content="XplainVid · Explainer videos from pure code" />
 <meta property="og:description" content="Preview, edit and export MP4 explainer videos in your browser. Dozens of code-rendered 2D and 3D styles, 16:9 and 9:16. $0 render bills." />
-<meta property="og:image" content="og-cover.png" />
+<meta property="og:image" content="https://mizcausevic-dev.github.io/xplainvid/og-cover.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="XplainVid style gallery: a grid of animated explainer-video styles" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="XplainVid · Explainer videos from pure code" />
 <meta name="twitter:description" content="Preview, edit and export MP4 explainer videos in your browser. $0 render bills." />
-<meta name="twitter:image" content="og-cover.png" />
+<meta name="twitter:image" content="https://mizcausevic-dev.github.io/xplainvid/og-cover.png" />
+<link rel="alternate" type="text/plain" href="llms.txt" title="Style catalog for AI agents" />
 <script>try{var d=document.documentElement,s=localStorage.getItem('xv.theme');if(s==='light')d.setAttribute('data-theme','light');}catch(e){}</script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 <link rel="preload" href="vendor/fonts/Inter-400_900.woff2" as="font" type="font/woff2" crossorigin />
@@ -32,6 +34,24 @@
 <link rel="modulepreload" href="engine/core.js" />
 <link rel="modulepreload" href="engine/lib.js" />
 <script type="module" src="app/gallery.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "XplainVid",
+  "url": "https://mizcausevic-dev.github.io/xplainvid/",
+  "image": "https://mizcausevic-dev.github.io/xplainvid/og-cover.png",
+  "description": "Open-source library of code-rendered explainer-video styles with a browser studio, MP4 export, a procedural soundtrack and a render CLI.",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Any (web browser with WebCodecs)",
+  "softwareVersion": "1.0.0",
+  "isAccessibleForFree": true,
+  "license": "https://github.com/mizcausevic-dev/xplainvid/blob/HEAD/LICENSE",
+  "sameAs": ["https://github.com/mizcausevic-dev/xplainvid"],
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Organization", "name": "Kinetic Gain LLC", "url": "https://kineticgain.com/", "sameAs": ["https://www.linkedin.com/company/kinetic-gain/", "https://github.com/mizcausevic-dev"] }
+}
+</script>
 </head>
 <body>
 <a class="skip-link" href="#library" data-i18n="skip">Skip to content</a>
@@ -96,6 +116,14 @@
   </div>
 </header>
 
+<div class="support-note" id="support-note" role="status" hidden>
+  <div class="wrap">
+    <svg aria-hidden="true"><use href="#i-warn"/></svg>
+    <p id="support-text"></p>
+    <button class="btn btn-ghost btn-sm icon-btn" id="support-close" type="button" aria-label="Dismiss" data-i18n-aria="support.dismiss"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+</div>
+
 <main id="main">
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-bg" aria-hidden="true"></div>
@@ -103,7 +131,7 @@
       <div class="hero-copy">
         <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span data-i18n="hero.eyebrow">Open source · MIT · Runs in your browser</span></p>
         <h1 id="hero-title"><span data-i18n="hero.title1">Explainer videos</span> <span class="grad" data-i18n="hero.title2">from pure code.</span></h1>
-        <p class="hero-sub" data-i18n="hero.sub">Preview, edit and export MP4 right in your browser. Every frame is a function of time, so renders are deterministic, scriptable and free. $0 render bills.</p>
+        <p class="hero-sub" data-i18n="hero.sub">Preview, edit and export MP4 right in your browser, with a procedural soundtrack scored to every style. Every frame is a function of time, so renders are deterministic, scriptable and free.</p>
         <div class="hero-ctas">
           <a class="btn btn-primary btn-lg" href="studio.html"><svg aria-hidden="true"><use href="#i-studio"/></svg><span data-i18n="hero.cta">Start in Studio</span></a>
           <a class="btn btn-lg" href="#library" id="browse-link"><span data-i18n="hero.browse">Browse styles</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
@@ -114,25 +142,45 @@
           <li class="stat"><svg aria-hidden="true"><use href="#i-browser"/></svg><span>16:9 · 9:16 · 1:1</span></li>
           <li class="stat stat-accent"><span data-i18n="stat.cost">$0 render bills</span></li>
         </ul>
+        <ul class="specs" aria-label="Output specs" data-i18n-aria="spec.label">
+          <li data-i18n="spec.res">1080p and 4K</li>
+          <li data-i18n="spec.fps">24 to 60 fps</li>
+          <li>H.264 MP4</li>
+          <li data-i18n="spec.audio">Procedural soundtrack</li>
+          <li data-i18n="spec.local">Encoded locally with WebCodecs</li>
+        </ul>
       </div>
 
       <div class="hero-visual">
         <div class="stage-glow" aria-hidden="true"></div>
         <figure class="stage-frame" id="hero-frame">
-          <canvas id="hero-canvas" width="960" height="540" role="img" aria-label="Live preview"></canvas>
-          <div class="stage-shimmer" aria-hidden="true"></div>
-          <figcaption class="stage-caption">
-            <span class="stage-coll" id="hero-coll"></span>
-            <span class="stage-name" id="hero-name"></span>
-          </figcaption>
-          <div class="stage-actions">
-            <button class="btn btn-sm stage-btn icon-btn" id="hero-play" type="button" aria-label="Pause">
-              <svg class="i-when-playing" aria-hidden="true"><use href="#i-pause"/></svg>
-              <svg class="i-when-paused" aria-hidden="true"><use href="#i-play"/></svg>
-            </button>
-            <button class="btn btn-sm stage-btn" id="hero-open" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span data-i18n="hero.customize">Customize</span></button>
+          <div class="stage-view">
+            <canvas id="hero-canvas" width="960" height="540" role="img" aria-label="Live preview"></canvas>
+            <div class="stage-shimmer" aria-hidden="true"></div>
+            <div class="stage-props" id="hero-props" role="region" aria-label="Project JSON" data-i18n-aria="props.label" hidden>
+              <div class="stage-props-head">
+                <span class="mono">project.json</span>
+                <button class="btn btn-sm" id="hero-copy-json" type="button"><svg aria-hidden="true"><use href="#i-copy"/></svg><span data-i18n="copy">Copy</span></button>
+              </div>
+              <pre tabindex="0"><code id="hero-json"></code></pre>
+            </div>
+            <div class="stage-progress" aria-hidden="true"><span id="hero-progress"></span></div>
           </div>
-          <div class="stage-progress" aria-hidden="true"><span id="hero-progress"></span></div>
+          <figcaption class="stage-bar">
+            <span class="stage-caption"><span class="stage-name" id="hero-name"></span><span class="stage-coll" id="hero-coll"></span></span>
+            <span class="stage-actions">
+              <button class="btn btn-sm icon-btn" id="hero-play" type="button" aria-label="Pause">
+                <svg class="i-when-playing" aria-hidden="true"><use href="#i-pause"/></svg>
+                <svg class="i-when-paused" aria-hidden="true"><use href="#i-play"/></svg>
+              </button>
+              <button class="btn btn-sm icon-btn sound-btn" id="hero-sound" type="button" aria-pressed="false" aria-label="Play sound">
+                <svg class="i-when-on" aria-hidden="true"><use href="#i-sound"/></svg>
+                <svg class="i-when-off" aria-hidden="true"><use href="#i-mute"/></svg>
+              </button>
+              <button class="btn btn-sm" id="hero-props-toggle" type="button" aria-expanded="false" aria-controls="hero-props" aria-label="View props" data-i18n-aria="props.view"><svg aria-hidden="true"><use href="#i-code"/></svg><span data-i18n="props.view">View props</span></button>
+              <button class="btn btn-sm" id="hero-open" type="button" aria-label="Customize" data-i18n-aria="hero.customize"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span data-i18n="hero.customize">Customize</span></button>
+            </span>
+          </figcaption>
         </figure>
         <div class="hero-tabs" id="hero-tabs" role="tablist" aria-label="Featured styles" data-i18n-aria="hero.featured"></div>
       </div>
@@ -146,11 +194,11 @@
         <div class="install-panel" role="tabpanel" id="ipanel-browser" aria-labelledby="itab-browser">
           <p data-i18n="install.browserText">Nothing to install. Pick a style, edit the copy, export an MP4.</p>
           <div class="codeline"><span class="prompt" aria-hidden="true">↗</span><code id="code-browser">studio.html</code>
-            <a class="btn btn-sm btn-primary" href="studio.html"><span data-i18n="install.open">Open Studio</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
+            <button class="btn btn-sm copy-btn" type="button" data-copy="code-browser"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-done" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="copy">Copy</span></button>
           </div>
         </div>
         <div class="install-panel" role="tabpanel" id="ipanel-cli" aria-labelledby="itab-cli" hidden>
-          <p data-i18n="install.cliText">Render headlessly from your terminal, frame-exact and reproducible.</p>
+          <p data-i18n="install.cliText">Run it in a clone of the repo. Headless, frame-exact and reproducible.</p>
           <div class="codeline"><span class="prompt" aria-hidden="true">$</span><code id="code-cli">node tools/render.mjs --style &lt;id&gt; --out video.mp4</code>
             <button class="btn btn-sm copy-btn" type="button" data-copy="code-cli"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-done" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="copy">Copy</span></button>
           </div>
@@ -170,7 +218,7 @@
       <div class="lib-head">
         <div>
           <h2 id="lib-title" data-i18n="lib.title">The style library</h2>
-          <p class="lib-sub" data-i18n="lib.sub">Hover a card to play it live. Open one to edit every line of copy, switch aspect ratios and export.</p>
+          <p class="lib-sub" id="lib-sub" data-i18n="lib.sub">Hover a card to play it live. Open one to edit every line of copy, switch aspect ratios and export.</p>
         </div>
         <button class="btn" id="surprise" type="button"><svg aria-hidden="true"><use href="#i-dice"/></svg><span data-i18n="hero.surprise">Surprise me</span></button>
       </div>
@@ -193,7 +241,11 @@
 
         <div class="lib-main">
           <div class="toolbar">
-            <p class="count" id="result-count" aria-live="polite" aria-atomic="true"></p>
+            <div class="toolbar-left">
+              <h3 class="coll-title" id="coll-title"></h3>
+              <p class="count" id="result-count" aria-live="polite" aria-atomic="true"></p>
+              <button class="chip reset-chip" id="filters-reset" type="button" hidden><svg aria-hidden="true"><use href="#i-x"/></svg><span data-i18n="empty.clear">Clear filters</span></button>
+            </div>
             <div class="toolbar-right">
               <div class="seg" role="group" id="tech-seg" aria-label="Rendering" data-i18n-aria="tech.label">
                 <button type="button" data-tech="all" aria-pressed="true" data-i18n="tech.all">All</button>
@@ -255,10 +307,19 @@
         <li><a href="skill/xplainvid/SKILL.md" data-i18n="footer.skill">Agent skill</a></li>
         <li><a href="https://github.com/mizcausevic-dev/xplainvid/blob/HEAD/LICENSE" target="_blank" rel="noopener" data-i18n="footer.license">License (MIT)</a></li>
         <li><a href="https://github.com/mizcausevic-dev/xplainvid" target="_blank" rel="noopener" data-i18n="footer.source">Source code</a></li>
+        <li><a href="llms.txt">llms.txt</a></li>
+      </ul>
+    </nav>
+    <nav class="footer-col" aria-labelledby="ft-company">
+      <h2 id="ft-company">Kinetic Gain</h2>
+      <ul>
+        <li><a href="https://kineticgain.com/" target="_blank" rel="noopener">kineticgain.com</a></li>
+        <li><a href="https://www.linkedin.com/company/kinetic-gain/" target="_blank" rel="noopener">LinkedIn</a></li>
+        <li><a href="https://github.com/mizcausevic-dev/" target="_blank" rel="noopener">GitHub</a></li>
       </ul>
     </nav>
   </div>
-  <div class="wrap footer-base"><span>© 2026 Kinetic Gain LLC · MIT</span><span class="mono">v1.0</span></div>
+  <div class="wrap footer-base"><span>© 2026 <a href="https://kineticgain.com/" target="_blank" rel="noopener">Kinetic Gain LLC</a> · MIT</span><span class="mono">v1.0</span></div>
 </footer>
 
 <dialog class="pv" id="preview" aria-labelledby="pv-title" aria-describedby="pv-tagline">
@@ -303,7 +364,7 @@
             <button type="button" data-aspect="9:16" aria-pressed="false">9:16</button>
             <button type="button" data-aspect="1:1" aria-pressed="false">1:1</button>
           </div>
-          <button class="btn icon-btn" id="pv-sound" type="button" aria-pressed="false" aria-label="Play sound">
+          <button class="btn icon-btn sound-btn" id="pv-sound" type="button" aria-pressed="false" aria-label="Play sound">
             <svg class="i-when-on" aria-hidden="true"><use href="#i-sound"/></svg>
             <svg class="i-when-off" aria-hidden="true"><use href="#i-mute"/></svg>
           </button>

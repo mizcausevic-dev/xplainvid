@@ -341,6 +341,21 @@ describe('tools/render.mjs (CLI)', () => {
     const r = cli('--list');
     assert.equal(r.status, 0); assert.match(r.stdout, /ID\s+COLLECTION\s+TECH\s+DUR\s+TITLE/);
   });
+  it('copied recipes work: every style\'s project JSON validates and its command names real options', async () => {
+    const { cliCommand, projectJson } = await import('../app/recipes.js');
+    for (const s of STYLES) {
+      const v = validateProject(projectJson(s));
+      assert.deepEqual(v.errors, [], s.id);
+      assert.equal(v.project.scenes[0].style, s.id);
+      assert.deepEqual(resolvePayload(s, v.project.scenes[0].payload), resolvePayload(s, {}), s.id);
+      assert.equal(cliCommand(s.id), `node tools/render.mjs --style ${s.id} --out ${s.id}.mp4`);
+    }
+  });
+  it('every language has every gallery string', async () => {
+    const { STRINGS } = await import('../app/i18n.js');
+    const keys = Object.keys(STRINGS.en).sort();
+    for (const [code, m] of Object.entries(STRINGS)) assert.deepEqual(Object.keys(m).sort(), keys, code);
+  });
   it('--describe prints fields, defaults and prompt as JSON', () => {
     const r = cli('--describe', STYLES[0].id);
     assert.equal(r.status, 0, r.stderr);
@@ -420,6 +435,48 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
       await page.goto(`${srv.url}/index.html#style=${STYLES[0].id}`); await page.waitForTimeout(2500);
     });
     assert.deepEqual(errs, []);
+  });
+  it('gallery cards: nothing over the picture, copy buttons, tap to play, filters reset', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, permissions: ['clipboard-read', 'clipboard-write'] });
+    const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => { window.seen = []; addEventListener('xplainvid:event', (e) => window.seen.push(e.detail.name)); });
+    await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.card[data-id="agent-swarm"]');
+    assert.equal(await page.locator('.card-media .card-coll, .card-media .card-feat, .stage-view .stage-caption').count(), 0);
+    await page.tap('.filter-btn[data-filter="ai-dev"]');
+    assert.match(await page.textContent('#coll-title'), /AI & Dev/);
+    assert.match(await page.textContent('#result-count'), new RegExp(`of ${STYLES.length} styles`));
+    await page.tap('.card[data-id="agent-swarm"] .card-cli');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'node tools/render.mjs --style agent-swarm --out agent-swarm.mp4');
+    await page.tap('.card[data-id="agent-swarm"] .card-toggle');
+    await page.waitForSelector('.card[data-id="agent-swarm"].is-live', { timeout: 10000 });
+    await page.tap('.card[data-id="agent-swarm"] .card-toggle');
+    assert.equal(await page.locator('.card.is-live').count(), 0);
+    await page.tap('#filters-reset');
+    assert.equal(await page.locator('.card:not([hidden])').count(), STYLES.length);
+    assert.equal(await page.isHidden('#filters-reset'), true);
+    assert.deepEqual(await page.evaluate(() => window.seen), ['cli_copied', 'style_previewed']);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+  it('hero: props panel shows the running style, sound toggles on and off', async () => {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
+    await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.hero-tab');
+    await page.click('#hero-props-toggle');
+    const json = JSON.parse(await page.textContent('#hero-json'));
+    assert.equal(STYLE_MAP[json.scenes[0].style]?.title ?? getStyle(json.scenes[0].style).title, await page.textContent('#hero-name'));
+    await page.click('#hero-sound'); await page.waitForSelector('#hero-sound[aria-pressed="true"]');
+    await page.click('#hero-sound'); await page.waitForSelector('#hero-sound[aria-pressed="false"]');
+    await page.close();
+  });
+  it('the export notice shows only when the browser cannot encode', async () => {
+    for (const [strip, re] of [[[], null], [['VideoEncoder'], /not export MP4/], [['AudioEncoder'], /without the soundtrack/]]) {
+      const page = await browser.newPage({ locale: 'en-US' });
+      await page.addInitScript((names) => { for (const n of names) delete window[n]; }, strip);
+      await page.goto(`${srv.url}/index.html`);
+      if (re) { await page.waitForSelector('#support-note:not([hidden])', { timeout: 10000 }); assert.match(await page.textContent('#support-text'), re); }
+      else { await page.waitForTimeout(3500); assert.equal(await page.isHidden('#support-note'), true); }
+      await page.close();
+    }
   });
   it('studio.html', async () => {
     assert.deepEqual(await visit('studio.html', 3000), []);

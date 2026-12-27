@@ -16,6 +16,9 @@ XplainVid is a static site with no backend, accounts or analytics. The security 
 - **No HTML injection.** Payload text is only ever drawn on a canvas or set with `textContent`; never `innerHTML`.
 - **Strict CSP** on every page: `script-src 'self'` plus the SHA-256 hashes of the import map and theme
   bootstrap, no third-party origins, `object-src 'none'`, `base-uri 'self'`.
+- **No tracking.** `app/events.js` announces funnel events (such as `cli_copied`) inside the page only: nothing is sent or
+  stored, and events carry style ids and formats, never the copy a user typed. Adding an analytics service means
+  listening for them and loosening the CSP on purpose.
 - **No network at runtime.** three.js, mp4-muxer and fonts are vendored. Uploaded images and audio stay local
   (object URLs, revoked after use) and exports are generated on the device.
 - **Deterministic styles.** Styles may not use timers, randomness, network or DOM APIs; `tools/check-style.mjs` and

@@ -6,6 +6,8 @@
 
 import { Stage, Loop, encodePayload, decodePayload, resolvePayload, ASPECTS, isAspect, loadThree } from '../engine/core.js';
 import { initI18n, t, tn, applyI18n, setLang, getLang, onLangChange, LANGS } from './i18n.js';
+import { cliCommand, projectJson } from './recipes.js';
+import { track } from './events.js';
 
 // ---------------------------------------------------------------- utilities
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
@@ -206,7 +208,12 @@ function applyFilters({ reorder = false } = {}) {
     b.setAttribute('aria-pressed', String(b.dataset.filter === S.filter));
     b.classList.toggle('is-zero', n === 0);
   }
-  $('result-count').textContent = tn('results', S.visible.length);
+  const filtered = S.filter !== 'all' || S.tech !== 'all' || !!S.q;
+  $('coll-title').textContent = S.collMeta.get(S.filter)?.title || t(S.filter === 'featured' ? 'filter.featured' : 'filter.all');
+  $('result-count').textContent = filtered
+    ? t('results.of', { n: S.visible.length.toLocaleString(getLang()), total: S.entries.length.toLocaleString(getLang()) })
+    : tn('results', S.visible.length);
+  $('filters-reset').hidden = !filtered;
   $('empty').hidden = S.visible.length > 0 || !S.ready;
   const blurb = $('coll-blurb'), meta = S.collMeta.get(S.filter);
   blurb.hidden = !meta?.blurb; blurb.textContent = meta?.blurb || '';
@@ -246,6 +253,8 @@ function initToolbar() {
   });
   $('sort').addEventListener('change', (ev) => { S.sort = ev.target.value; applyFilters({ reorder: true }); });
   $('empty-clear').addEventListener('click', clearFilters);
+  // The reset chip hides itself, so hand focus to a control that stays.
+  $('filters-reset').addEventListener('click', () => { clearFilters(); document.querySelector('.filter-btn[data-filter="all"]')?.focus({ preventScroll: true }); });
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== '/' || ev.metaKey || ev.ctrlKey || ev.altKey || M.open || isTyping(document.activeElement)) return;
     ev.preventDefault(); input.focus(); input.select();
@@ -261,24 +270,35 @@ function buildCard(e) {
     const errBox = el('div', { class: 'card-error' }, icon('warn'), el('span', { 'data-i18n': 'card.error', text: t('card.error') }));
     const progress = el('span', { class: 'card-progress' });
     // Element.append() stringifies null, so optional children are filtered out first.
-    media.append(...[
-      e.collTitle ? el('span', { class: 'card-coll', text: e.collTitle }) : null,
-      S.featured.has(e.id) && e.featured ? bindAttr(el('span', { class: 'card-feat', role: 'img' }, icon('spark')), 'aria-label', () => t('card.featured')) : null,
-      el('span', { class: 'card-play' }, icon('play')), progress, errBox,
-    ].filter(Boolean));
+    // No labels over the picture: every style draws its own type right up to the edges.
+    media.append(el('span', { class: 'card-play' }, icon('play')), progress, errBox);
+    const collDot = el('i', { class: 'f-dot', 'aria-hidden': 'true' });
+    collDot.style.background = COLL_COLORS[Math.max(0, S.collections.findIndex((c) => c.id === e.collection)) % COLL_COLORS.length];
+    const action = (name, cls, key, onclick) => {
+      const b = el('button', { type: 'button', class: `btn btn-ghost btn-sm icon-btn ${cls}`, onclick }, icon(name));
+      bindAttr(b, 'aria-label', () => `${t(key)}: ${e.title}`); bindAttr(b, 'data-tip', () => t(key));
+      return b;
+    };
+    // Hover plays a card for mouse users. This button does the same for touch and reduced-motion users (shown by CSS).
+    const toggle = el('button', { type: 'button', class: 'btn btn-ghost btn-sm icon-btn card-toggle', 'aria-pressed': 'false', onclick: () => togglePinned(e) }, icon('play', 'i-when-off'), icon('pause', 'i-when-on'));
+    bindAttr(toggle, 'aria-label', () => `${t('card.play')}: ${e.title}`);
+    const actions = el('div', { class: 'card-actions' }, toggle,
+      action('terminal', 'card-cli', 'card.copyCli', () => copyCli(e)), action('code', 'card-json', 'card.copyJson', () => copyJson(e)));
     const tagId = `tl-${e.id}`;
     const link = el('a', { href: `#style=${encodeURIComponent(e.id)}`, 'aria-describedby': tagId, text: e.title });
     const swatches = el('span', { class: 'swatches', 'aria-hidden': 'true' }, e.palette.slice(0, 5).map((c) => { const i = el('i'); i.style.background = c; return i; }));
     const body = el('div', { class: 'card-body' },
-      el('div', { class: 'card-top' },
-        el('h3', { class: 'card-title' }, link),
+      el('div', { class: 'card-meta' },
+        e.collTitle ? el('span', { class: 'card-coll' }, collDot, el('span', { text: e.collTitle })) : null,
+        S.featured.has(e.id) && e.featured ? bindAttr(el('span', { class: 'card-feat', role: 'img' }, icon('spark')), 'aria-label', () => t('card.featured')) : null,
         el('span', { class: `tech tech-${e.tech}`, text: e.tech.toUpperCase() }),
         el('span', { class: 'card-dur', text: `${Math.round(e.duration)}s` })),
+      el('h3', { class: 'card-title' }, link),
       el('p', { class: 'card-tagline', id: tagId, text: e.tagline }),
-      el('div', { class: 'card-foot' }, swatches, el('span', { class: 'tags' }, e.tags.slice(0, 4).map((x) => el('span', { class: 'tag', text: x })))),
+      el('div', { class: 'card-foot' }, swatches, el('span', { class: 'tags' }, e.tags.slice(0, 4).map((x) => el('span', { class: 'tag', text: x }))), actions),
     );
     li.append(media, body);
-    Object.assign(e, { li, media, link, progress });
+    Object.assign(e, { li, media, link, progress, toggle });
 
     li.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse' || ev.pointerType === 'pen') wantLive(e); });
     li.addEventListener('pointerleave', () => leaveLive(e));
@@ -305,7 +325,7 @@ function buildGrid() {
     for (const it of items) {
       const e = S.byId.get(it.target.dataset.id); if (!e) continue;
       e.inView = it.isIntersecting;
-      if (it.isIntersecting) requestStill(e);
+      if (it.isIntersecting) requestStill(e); else if (live.pinned && live.entry === e) stopLive();
     }
   }, { rootMargin: '320px 0px' });
   for (const e of S.entries) if (e.li) io.observe(e.li);
@@ -378,7 +398,7 @@ async function renderStill(e) {
 }
 
 // ---------------------------------------------------------------- live card preview (single shared Stage)
-const live = { canvas: null, stage: null, loop: null, entry: null, token: 0, timer: 0, idleTimer: 0, chain: null };
+const live = { canvas: null, stage: null, loop: null, entry: null, pinned: false, token: 0, timer: 0, idleTimer: 0, chain: null };
 function wantLive(e) {
   if (RM.matches || M.open || e.broken || e.failed) return;
   clearTimeout(live.timer);
@@ -386,11 +406,19 @@ function wantLive(e) {
 }
 function leaveLive(e) {
   clearTimeout(live.timer);
+  if (live.pinned) return; // started with the button: only the button, another card or scrolling away stops it
   if (live.entry === e && !e.li.matches(':hover') && !e.link.matches(':focus-visible')) stopLive();
 }
-async function startLive(e) {
+function togglePinned(e) {
+  if (live.entry === e) { stopLive(); return; }
+  if (e.broken || e.failed) return;
+  startLive(e, true);
+}
+async function startLive(e, pinned = false) {
   if (live.entry === e) return;
   stopLive();
+  live.pinned = pinned;
+  e.toggle.setAttribute('aria-pressed', 'true');
   if (!live.stage) {
     live.canvas = el('canvas', { class: 'card-live', 'aria-hidden': 'true' });
     live.stage = new Stage(live.canvas, { aspect: '16:9', scale: S.stillScale });
@@ -403,15 +431,16 @@ async function startLive(e) {
   const ok = await serial(live, () => safeLoad(live.stage, e.s, {}, '16:9'));
   if (tok !== live.token) return;
   e.li.classList.remove('is-loading-live');
-  if (!ok) { markFailed(e, live.stage.error); return; }
+  if (!ok) { stopLive(); markFailed(e, live.stage.error); return; }
   live.loop.seek(0); live.loop.play();
   e.li.classList.add('is-live');
+  track('style_previewed', { style: e.id, surface: 'card' });
 }
 function stopLive() {
   clearTimeout(live.timer);
   if (!live.stage) return;
-  live.token++; live.loop.pause();
-  if (live.entry) { live.entry.li.classList.remove('is-live', 'is-loading-live'); live.entry.progress.style.transform = ''; }
+  live.token++; live.loop.pause(); live.pinned = false;
+  if (live.entry) { live.entry.li.classList.remove('is-live', 'is-loading-live'); live.entry.progress.style.transform = ''; live.entry.toggle.setAttribute('aria-pressed', 'false'); }
   live.entry = null;
   setTimeout(() => { if (!live.entry) live.canvas.remove(); }, 220);
   // free the instance (3D scenes hold GPU memory) once nobody is hovering
@@ -420,7 +449,7 @@ function stopLive() {
 }
 
 // ---------------------------------------------------------------- hero
-const hero = { stage: null, loop: null, list: [], idx: 0, want: !RM.matches, visible: true, token: 0, lastT: 0, chain: null, loaded: false };
+const hero = { stage: null, loop: null, list: [], idx: 0, want: !RM.matches, visible: true, token: 0, lastT: 0, chain: null, loaded: false, props: false, sound: false, audio: null, audioTok: 0 };
 function pickFeatured() {
   const flagged = S.entries.filter((e) => e.featured && !e.broken);
   if (flagged.length >= 3) return flagged.slice(0, 8);
@@ -432,17 +461,53 @@ function pickFeatured() {
 function heroShouldPlay() { return hero.want && hero.visible && !document.hidden && !M.open && hero.loaded; }
 function syncHero() {
   if (!hero.loop) return;
-  if (heroShouldPlay()) hero.loop.play(); else hero.loop.pause();
+  if (heroShouldPlay()) {
+    hero.loop.play();
+    if (hero.sound && hero.audio && !hero.audio.playing) hero.audio.play(hero.loop.t);
+  } else { hero.loop.pause(); hero.audio?.stop(); }
   const frame = $('hero-frame'), btn = $('hero-play');
   frame.classList.toggle('is-paused', !hero.want); btn.classList.toggle('is-paused', !hero.want);
   btn.setAttribute('aria-label', t(hero.want ? 'hero.pause' : 'hero.play'));
+  $('hero-sound').setAttribute('aria-pressed', String(hero.sound));
+  $('hero-sound').setAttribute('aria-label', t(hero.sound ? 'modal.soundOn' : 'modal.soundOff'));
+}
+async function prepareHeroAudio() {
+  const tok = ++hero.audioTok;
+  if (!hero.sound || !hero.audio) return;
+  const e = hero.list[hero.idx];
+  hero.audio.stop();
+  try { await hero.audio.prepare(soundtrackOpts(e, resolvePayload(e.s, {}))); } catch (err) { console.warn('[xplainvid] audio prepare failed', err); return; }
+  if (tok !== hero.audioTok || !hero.sound) return;
+  hero.audio.muted = false;
+  if (hero.loop.playing) hero.audio.play(hero.loop.t);
+}
+async function toggleHeroSound() {
+  if (hero.sound) { hero.sound = false; hero.audioTok++; hero.audio.stop(); hero.audio.muted = true; syncHero(); return; }
+  hero.audio ||= await openAudioPreview();
+  if (!hero.audio) return;
+  hero.sound = true; hero.want = true; // asking for sound is asking to play
+  syncHero();
+  await prepareHeroAudio();
+}
+function setHeroProps(on) {
+  hero.props = on; $('hero-props').hidden = !on;
+  $('hero-props-toggle').setAttribute('aria-expanded', String(on));
+}
+/** Fade whichever end of the style strip still has tabs scrolled out of view. */
+function syncTabFade() {
+  const s = $('hero-tabs'), max = s.scrollWidth - s.clientWidth;
+  s.classList.toggle('fade-start', s.scrollLeft > 4); s.classList.toggle('fade-end', s.scrollLeft < max - 4);
 }
 function heroProgress(tt) {
   const e = hero.list[hero.idx]; if (!e) return;
   const p = clamp(tt / hero.stage.duration, 0, 1);
   $('hero-progress').style.transform = `scaleX(${p})`;
   const bar = hero.tabs[hero.idx]?.querySelector('.tab-bar'); if (bar) bar.style.transform = `scaleX(${p})`;
-  if (tt + 0.5 < hero.lastT && hero.want && hero.list.length > 1) { hero.lastT = 0; heroSelect(hero.idx + 1); return; }
+  if (tt + 0.5 < hero.lastT && hero.want) {
+    // Stay on this style while its props are open, so the JSON does not change under the reader.
+    if (hero.list.length > 1 && !hero.props) { hero.lastT = 0; heroSelect(hero.idx + 1); return; }
+    if (hero.sound && hero.loop.playing) hero.audio?.play(tt);
+  }
   hero.lastT = tt;
 }
 function heroSelect(i, { focus = false } = {}) {
@@ -456,22 +521,24 @@ function heroSelect(i, { focus = false } = {}) {
   });
   if (focus) hero.tabs[hero.idx].focus();
   const strip = $('hero-tabs'), cur = hero.tabs[hero.idx]; // horizontal-only scroll: never move the page
-  if (cur.offsetLeft < strip.scrollLeft || cur.offsetLeft + cur.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollTo({ left: cur.offsetLeft - 8, behavior: RM.matches ? 'auto' : 'smooth' });
+  strip.scrollTo({ left: cur.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2, behavior: RM.matches ? 'auto' : 'smooth' });
   $('hero-coll').textContent = e.collTitle; $('hero-name').textContent = e.title;
   hero.canvasLabel = () => t('hero.stage', { title: e.title });
   $('hero-canvas').setAttribute('aria-label', hero.canvasLabel());
-  $('code-cli').textContent = `node tools/render.mjs --style ${e.id} --out video.mp4`;
+  $('hero-json').textContent = projectJson(e.s);
+  $('hero-json').parentElement.scrollTop = 0;
+  $('code-cli').textContent = cliCommand(e.id);
   $('code-skill').textContent = `Read skill/xplainvid/SKILL.md, then make me a ${Math.round(e.duration)}-second explainer video about my product in the "${e.title}" style (${e.id}) and export it to MP4.`;
   const frame = $('hero-frame');
   frame.classList.add('is-loading');
   const tok = ++hero.token;
-  hero.loaded = false; hero.loop?.pause();
+  hero.loaded = false; hero.loop?.pause(); hero.audio?.stop(); hero.audioTok++;
   serial(hero, () => safeLoad(hero.stage, e.s, {}, '16:9')).then(() => {
     if (tok !== hero.token) return;
     frame.classList.remove('is-loading');
     hero.loaded = true; hero.lastT = 0;
     hero.loop.seek(hero.want ? 0 : e.poster);
-    syncHero();
+    syncHero(); prepareHeroAudio();
   });
 }
 function buildHero() {
@@ -498,6 +565,12 @@ function buildHero() {
   });
   $('hero-frame').setAttribute('role', 'tabpanel');
   $('hero-play').addEventListener('click', () => { hero.want = !hero.want; if (hero.want && hero.loaded && hero.loop.t >= hero.stage.duration - 0.05) hero.loop.seek(0); syncHero(); });
+  $('hero-sound').addEventListener('click', toggleHeroSound);
+  $('hero-props-toggle').addEventListener('click', () => setHeroProps(!hero.props));
+  $('hero-copy-json').addEventListener('click', () => copyJson(hero.list[hero.idx]));
+  $('hero-frame').addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && hero.props) { setHeroProps(false); $('hero-props-toggle').focus(); } });
+  tabs.addEventListener('scroll', syncTabFade, { passive: true });
+  new ResizeObserver(syncTabFade).observe(tabs);
   $('hero-open').addEventListener('click', (ev) => openFromUser(hero.list[hero.idx], ev.currentTarget));
   bound.add([canvas, 'aria-label', () => hero.canvasLabel?.() || '']);
   new IntersectionObserver(([it]) => { hero.visible = it.isIntersecting; syncHero(); }, { threshold: 0.15 }).observe($('hero-frame'));
@@ -532,6 +605,7 @@ function initInstall() {
     b.addEventListener('click', async () => {
       const ok = await copyText($(b.dataset.copy).textContent);
       if (!ok) { toast(t('copyFailed'), { error: true }); return; }
+      if (b.dataset.copy === 'code-cli') track('cli_copied', { style: hero.list[hero.idx]?.id });
       b.classList.add('is-done'); label.textContent = t('copied');
       clearTimeout(timer);
       timer = setTimeout(() => { b.classList.remove('is-done'); label.textContent = t('copy'); }, 1600);
@@ -543,7 +617,7 @@ function initInstall() {
 const M = {
   dlg: null, stageEl: null, canvas: null, stage: null, loop: null, entry: null, aspect: '16:9', edits: {},
   open: false, trigger: null, token: 0, chain: null, playing: !RM.matches, scrubbing: false, lastT: 0,
-  sound: false, audio: null, audioMod: null, audioFailed: false, audioTok: 0, exporting: null, toasts: null, scale: 0.5,
+  sound: false, audio: null, audioTok: 0, exporting: null, toasts: null, scale: 0.5,
 };
 
 function modalList() { return S.visible.includes(M.entry) ? S.visible : S.sorted; }
@@ -627,6 +701,7 @@ function showStyle(e, { aspect = '16:9', edits = {} } = {}) {
   $('pv-dur').textContent = fmtTime(e.duration);
   for (const b of $('pv-aspect').children) b.setAttribute('aria-pressed', String(b.dataset.aspect === M.aspect));
   buildFields();
+  track('style_previewed', { style: e.id, surface: 'dialog' });
   M.lastT = 0;
   loadModalStage(false);
   syncHash();
@@ -762,8 +837,12 @@ function fillPrompt() {
   return base.replace(/\{(\w+)\}/g, (m, k) => (k in p ? fmt(p[k]) : m)) + (M.aspect !== '16:9' ? ` Aspect ratio ${M.aspect}.` : '');
 }
 async function copyAction(text, msgKey) {
-  if (await copyText(text)) toast(t(msgKey)); else toast(t('copyFailed'), { error: true });
+  const ok = await copyText(text);
+  if (ok) toast(t(msgKey)); else toast(t('copyFailed'), { error: true });
+  return ok;
 }
+async function copyCli(e) { if (await copyAction(cliCommand(e.id), 'toast.cli')) track('cli_copied', { style: e.id }); }
+async function copyJson(e) { if (await copyAction(projectJson(e.s), 'toast.json')) track('json_copied', { style: e.id }); }
 async function downloadPng() {
   const btn = $('act-png'); btn.disabled = true;
   const c = document.createElement('canvas');
@@ -823,6 +902,7 @@ async function exportMp4() {
     const name = `xplainvid-${e.id}-${aspect.replace(':', 'x')}.${ext}`;
     (ex.downloadBlob || saveBlob)(res.blob, name);
     toast(t('export.done', { file: name }));
+    track('mp4_exported', { source: 'gallery', style: e.id, ext });
   } catch (err) {
     if (err?.name === 'AbortError' || ctrl.signal.aborted) toast(t('export.cancelled'));
     else { console.warn('[xplainvid] export failed', err); toast(t('export.failed', { msg: err?.message || String(err) }), { error: true }); }
@@ -839,15 +919,28 @@ function syncSoundButton() {
   b.setAttribute('aria-pressed', String(M.sound));
   b.setAttribute('aria-label', t(M.sound ? 'modal.soundOn' : 'modal.soundOff'));
 }
-function audioOpts() {
-  const e = M.entry, p = currentPayload();
+function soundtrackOpts(e, p) {
   let cues = []; try { cues = typeof e.s.sfx === 'function' ? e.s.sfx(p) || [] : []; } catch { cues = []; }
   return { duration: e.duration, mood: e.mood || 'pulse', seed: hashId(e.id), cues };
+}
+const audioMod = { mod: null, failed: false };
+/** A new AudioPreview, unlocked inside the click that asked for it; null (after a toast) if this browser has no audio. */
+async function openAudioPreview() {
+  if (!audioMod.failed) {
+    try {
+      if (!audioMod.mod) audioMod.mod = await import('../engine/audio.js'); // normally warmed at boot: Safari needs unlock() in the same task as the click
+      const a = new audioMod.mod.AudioPreview();
+      if (!a.unlock()) throw new Error('Web Audio missing');
+      return a;
+    } catch (err) { console.warn('[xplainvid] sound preview unavailable', err); audioMod.failed = true; }
+  }
+  toast(t('modal.soundUnavailable'), { error: true });
+  return null;
 }
 async function prepareAudio() {
   if (!M.sound || !M.audio) return;
   const tok = ++M.audioTok;
-  try { M.audio.stop(); await M.audio.prepare(audioOpts()); } catch (err) { console.warn('[xplainvid] audio prepare failed', err); return; }
+  try { M.audio.stop(); await M.audio.prepare(soundtrackOpts(M.entry, currentPayload())); } catch (err) { console.warn('[xplainvid] audio prepare failed', err); return; }
   if (tok !== M.audioTok || !M.sound || !M.open) return;
   M.audio.muted = false;
   if (M.playing && M.loop.playing) M.audio.play(M.loop.t);
@@ -855,15 +948,8 @@ async function prepareAudio() {
 function stopAudio() { M.audioTok++; try { M.audio?.stop(); } catch { /* ignore */ } }
 async function toggleSound() {
   if (M.sound) { M.sound = false; stopAudio(); if (M.audio) M.audio.muted = true; syncSoundButton(); return; }
-  if (M.audioFailed) { toast(t('modal.soundUnavailable'), { error: true }); return; }
-  try {
-    M.audioMod ||= await import('../engine/audio.js');
-    if (typeof M.audioMod.AudioPreview !== 'function') throw new Error('AudioPreview missing');
-    M.audio ||= new M.audioMod.AudioPreview();
-  } catch (err) {
-    console.warn('[xplainvid] sound preview unavailable', err);
-    M.audioFailed = true; toast(t('modal.soundUnavailable'), { error: true }); return;
-  }
+  M.audio ||= await openAudioPreview();
+  if (!M.audio) return;
   M.sound = true; syncSoundButton();
   await prepareAudio();
 }
@@ -894,7 +980,7 @@ function initModal() {
   $('pv-reset').addEventListener('click', () => { M.edits = {}; buildFields(); rebuild.cancel(); loadModalStage(true); syncHash(); prepareAudio(); toast(t('modal.resetDone')); });
   $('pv-fields').addEventListener('submit', (ev) => ev.preventDefault());
   $('act-prompt').addEventListener('click', () => copyAction(fillPrompt(), 'toast.prompt'));
-  $('act-link').addEventListener('click', () => copyAction(`${location.href.split('#')[0]}#${hashFor()}`, 'toast.link'));
+  $('act-link').addEventListener('click', async () => { if (await copyAction(`${location.href.split('#')[0]}#${hashFor()}`, 'toast.link')) track('link_copied', { style: M.entry.id }); });
   $('act-png').addEventListener('click', downloadPng);
   $('act-export').addEventListener('click', exportMp4);
   $('pv-export-cancel').addEventListener('click', () => M.exporting?.abort());
@@ -941,6 +1027,18 @@ function onHash() {
   openModal(e, { aspect: r.aspect, edits: r.p });
 }
 
+// ---------------------------------------------------------------- export support notice
+/** Ask the real encoder what works here, and say so before anyone spends time editing. Silent when all is well. */
+async function checkExportSupport() {
+  let caps;
+  try { caps = await (await import('../engine/export.js')).probeExport(); } catch (err) { console.warn('[xplainvid] export check failed', err); return; }
+  const key = !caps.mp4 ? 'support.noMp4' : !caps.audio ? 'support.noAudio' : null;
+  if (!key) return;
+  bindText($('support-text'), () => t(key));
+  $('support-note').hidden = false;
+  $('support-close').addEventListener('click', () => { $('support-note').hidden = true; });
+}
+
 // ---------------------------------------------------------------- boot
 function initChrome() {
   const header = $('site-header');
@@ -958,6 +1056,7 @@ function renderStats() {
 
 async function main() {
   initI18n();
+  if (matchMedia('(hover: none)').matches) $('lib-sub').dataset.i18n = 'lib.subTouch';
   applyI18n(document);
   initTheme(); initLangPicker(); initChrome(); initInstall(); initToolbar(); initModal();
   onLangChange(() => { refreshBound(); renderStats(); applyFilters(); syncHero(); });
@@ -986,6 +1085,7 @@ async function main() {
   window.addEventListener('hashchange', onHash);
   window.addEventListener('popstate', onHash);
   onHash();
+  idle(() => { checkExportSupport(); import('../engine/audio.js').then((m) => { audioMod.mod = m; }, () => {}); }, 3000);
 }
 
 main().catch((err) => console.warn('[xplainvid] gallery failed to start', err));
