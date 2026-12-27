@@ -326,6 +326,38 @@ describe('style registry contract', () => {
 });
 
 // ------------------------------------------------------------------------------------------------ CLI (no browser)
+describe('ready-made projects and style pages', () => {
+  it('every preset survives the validator unchanged: real styles, known fields, nothing cut short', async () => {
+    const { PRESETS } = await import('../app/presets.js');
+    for (const { id, project } of PRESETS) {
+      const r = validateProject(project);
+      assert.deepEqual(r.errors, [], id);
+      assert.equal(r.project.scenes.length, project.scenes.length, id);
+      project.scenes.forEach((s, i) => {
+        const out = r.project.scenes[i];
+        assert.equal(out.duration, s.duration, `${id} ${s.style} duration`);
+        assert.equal(out.transition, s.transition, `${id} ${s.style} transition`);
+        for (const [k, v] of Object.entries(s.payload)) assert.deepEqual(out.payload[k], v, `${id} ${s.style}.${k}`);
+      });
+    }
+  });
+  it('every style has its own page, title and sitemap entry', () => {
+    const sitemap = readFileSync(join(ROOT, 'sitemap.xml'), 'utf8'), titles = new Set(), descriptions = new Set();
+    for (const s of STYLES) {
+      const html = readFileSync(join(ROOT, 'library', s.id, 'index.html'), 'utf8');
+      titles.add(/<title>([^<]+)/.exec(html)[1]); descriptions.add(/name="description" content="([^"]+)/.exec(html)[1]);
+      const url = /rel="canonical" href="([^"]+)/.exec(html)[1];
+      assert.ok(url.endsWith(`/library/${s.id}/`), url);
+      assert.ok(sitemap.includes(`<loc>${url}</loc>`), `${s.id} missing from the sitemap`);
+      const data = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)[1]);
+      assert.deepEqual(data['@graph'].map((x) => x['@type']), ['SoftwareApplication', 'WebPage', 'BreadcrumbList']);
+      assert.ok(!html.includes('noindex') && !/\{\w+\}/.test(/class="sp-prompt">([^<]*)/.exec(html)[1]), `${s.id} prompt has an unfilled placeholder`);
+      for (const [, id] of html.matchAll(/href="\.\.\/\.\.\/library\/([^"/]+)\/"/g)) assert.ok(STYLE_MAP[id], `${s.id} links to unknown ${id}`);
+    }
+    assert.equal(titles.size, STYLES.length); assert.equal(descriptions.size, STYLES.length);
+  });
+});
+
 describe('tools/render.mjs (CLI)', () => {
   const cli = (...args) => spawnSync(process.execPath, [join(ROOT, 'tools/render.mjs'), ...args], { encoding: 'utf8', cwd: ROOT });
   it('--list --json lists every style', () => {
@@ -457,6 +489,39 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     assert.deepEqual(await page.evaluate(() => window.seen), ['cli_copied', 'style_previewed']);
     assert.deepEqual(errors, []);
     await ctx.close();
+  });
+  it('hero launch bar and job presets open the right project in Studio', async () => {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
+    await page.addInitScript(() => { window.seen = []; addEventListener('xplainvid:event', (e) => window.seen.push(e.detail.name)); });
+    await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.hero-tab');
+    await page.click('.hero-tab:nth-child(2)');
+    const name = await page.textContent('#hero-name');
+    await page.click('#launch-style'); await page.waitForFunction(() => window.XVStudio?.ready);
+    assert.equal(getStyle(await page.evaluate(() => window.XVStudio.project.scenes[0].style)).title, name);
+    await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.job');
+    assert.equal(await page.locator('.job').count(), 4);
+    const href = await page.locator('.job').nth(1).getAttribute('href');
+    await page.goto(`${srv.url}/${href}`); await page.waitForFunction(() => window.XVStudio?.ready);
+    assert.equal(await page.inputValue('#doc-title'), 'GitHub release');
+    assert.deepEqual(await page.evaluate(() => window.XVStudio.project.scenes.map((s) => s.style)), ['terminal-launch', 'code-diff', 'bento-keynote']);
+    // edits are announced once per style, not once per keystroke
+    await page.evaluate(() => { window.seen = []; });
+    const field = page.locator('#main input[type="text"]:visible, input[type="text"]:not(#doc-title):visible').first();
+    await field.fill('mytool 3'); await field.fill('mytool 3.1');
+    assert.equal(await page.evaluate(() => window.seen.filter((n) => n === 'props_edited').length), 1);
+    await page.close();
+  });
+  it('style page: poster, live player, shape switch, no errors at phone width', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } }); const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${srv.url}/library/bar-race/`);
+    await page.waitForFunction(() => document.querySelector('#sp-stage iframe')?.contentWindow?.XV);
+    assert.equal(await page.evaluate(async () => { const w = document.querySelector('#sp-stage iframe').contentWindow; await w.XV.ready; return w.XV.style.id; }), 'bar-race');
+    await page.click('#sp-aspect [data-aspect="9:16"]');
+    await page.waitForFunction(() => { const c = document.querySelector('#sp-stage iframe')?.contentDocument?.querySelector('canvas'); return c && c.height > c.width; });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    await page.close();
   });
   it('hero: props panel shows the running style, sound toggles on and off', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });

@@ -99,6 +99,10 @@ function undo() { if (!hist.past.length) return; hist.future.push(snap()); resto
 function redo() { if (!hist.future.length) return; hist.past.push(snap()); restore(hist.future.pop()); announce('Redone'); }
 function announce(msg) { $('save-state').textContent = msg; setTimeout(() => updateSaveState(), 1200); }
 
+const editedStyles = new Set();
+/** Announce the first edit of each style per visit, not every keystroke. */
+function trackEdit(style) { if (!editedStyles.has(style)) { editedStyles.add(style); track('props_edited', { source: 'studio', style }); } }
+
 // ------------------------------------------------------------------------------------------------ change propagation
 const save = debounce(() => {
   const ok = store.set(STORE_KEY, JSON.stringify(project));
@@ -591,7 +595,7 @@ const estimateDuration = (text) => clamp(Math.round((words(text) / 2.6 + 1.2) * 
 
 function fieldControl(f, sc) {
   const val = sc.payload[f.key];
-  const setVal = (v, scope = 'payload') => commit((p) => { p.scenes[sel].payload[f.key] = v; }, { key: `f:${sel}:${f.key}`, scope });
+  const setVal = (v, scope = 'payload') => { trackEdit(sc.style); commit((p) => { p.scenes[sel].payload[f.key] = v; }, { key: `f:${sel}:${f.key}`, scope }); };
   if (f.type === 'text') {
     const max = f.max ?? 120;
     const inp = h('input', { class: 'input', type: 'text', maxLength: max, value: String(val ?? ''), autocomplete: 'off' });

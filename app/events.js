@@ -3,7 +3,8 @@
 // `window.dataLayer` before this runs. Pass ids and formats only, never the copy a user typed.
 //
 //   style_previewed { style, surface }   studio_opened {}            cli_copied { style }     json_copied { style }
-//   link_copied { style }                mp4_exported { source, style?, ext }
+//   link_copied { style }                mp4_exported { source, style?, ext }       props_edited { source, style }
+//   preset_opened { preset }             offer_clicked {}
 export function track(name, detail = {}) {
   try {
     dispatchEvent(new CustomEvent('xplainvid:event', { detail: { name, ...detail } }));

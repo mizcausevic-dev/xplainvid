@@ -8,6 +8,7 @@ import { Stage, Loop, encodePayload, decodePayload, resolvePayload, ASPECTS, isA
 import { initI18n, t, tn, applyI18n, setLang, getLang, onLangChange, LANGS } from './i18n.js';
 import { cliCommand, projectJson } from './recipes.js';
 import { track } from './events.js';
+import { PRESETS, presetSeconds } from './presets.js';
 
 // ---------------------------------------------------------------- utilities
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
@@ -285,7 +286,7 @@ function buildCard(e) {
     const actions = el('div', { class: 'card-actions' }, toggle,
       action('terminal', 'card-cli', 'card.copyCli', () => copyCli(e)), action('code', 'card-json', 'card.copyJson', () => copyJson(e)));
     const tagId = `tl-${e.id}`;
-    const link = el('a', { href: `#style=${encodeURIComponent(e.id)}`, 'aria-describedby': tagId, text: e.title });
+    const link = el('a', { href: `library/${encodeURIComponent(e.id)}/`, 'aria-describedby': tagId, text: e.title });
     const swatches = el('span', { class: 'swatches', 'aria-hidden': 'true' }, e.palette.slice(0, 5).map((c) => { const i = el('i'); i.style.background = c; return i; }));
     const body = el('div', { class: 'card-body' },
       el('div', { class: 'card-meta' },
@@ -528,6 +529,8 @@ function heroSelect(i, { focus = false } = {}) {
   $('hero-json').textContent = projectJson(e.s);
   $('hero-json').parentElement.scrollTop = 0;
   $('code-cli').textContent = cliCommand(e.id);
+  $('code-browser').textContent = `studio.html#style=${e.id}`;
+  $('launch-style').href = `studio.html#style=${e.id}`;
   $('code-skill').textContent = `Read skill/xplainvid/SKILL.md, then make me a ${Math.round(e.duration)}-second explainer video about my product in the "${e.title}" style (${e.id}) and export it to MP4.`;
   const frame = $('hero-frame');
   frame.classList.add('is-loading');
@@ -598,7 +601,6 @@ function initInstall() {
       if (to !== null) { ev.preventDefault(); select(tabs[to], true); }
     });
   });
-  $('code-browser').textContent = new URL('studio.html', location.href).href.replace(/[?#].*$/, '');
   for (const b of document.querySelectorAll('[data-copy]')) {
     const label = b.querySelector('[data-i18n]');
     let timer = 0;
@@ -682,7 +684,7 @@ function step(dir) {
 }
 function showStyle(e, { aspect = '16:9', edits = {} } = {}) {
   M.entry = e; M.aspect = isAspect(aspect) ? aspect : '16:9';
-  M.edits = sanitizeEdits(e.s, edits);
+  M.edits = sanitizeEdits(e.s, edits); M.edited = false;
   $('pv-title').textContent = e.title;
   $('pv-coll').textContent = e.collTitle || '';
   const list = modalList();
@@ -757,6 +759,7 @@ function onModalTick(tt) {
 // inspector ------------------------------------------------------
 const rebuild = debounce(() => { if (!M.open) return; loadModalStage(true); syncHash(); prepareAudio(); }, 180);
 function setEdit(key, value) {
+  if (!M.edited) { M.edited = true; track('props_edited', { source: 'gallery', style: M.entry.id }); }
   if (value === undefined) delete M.edits[key]; else M.edits[key] = value;
   $('pv-reset').disabled = !Object.keys(M.edits).length;
   rebuild();
@@ -1054,11 +1057,20 @@ function renderStats() {
   $('stat-collections').textContent = t('stat.collections', { n: S.collections.length });
 }
 
+function buildJobs() {
+  $('job-list').replaceChildren(...PRESETS.map((p) => el('li', {}, el('a', { class: 'job', href: `studio.html#project=${encodePayload(p.project)}`, onclick: () => track('preset_opened', { preset: p.id }) },
+    el('img', { src: `posters/${p.project.scenes[0].style}-16x9.webp`, alt: '', width: '480', height: '270', loading: 'lazy' }),
+    el('span', { class: 'job-text' },
+      bindText(el('b'), () => t(p.key)),
+      bindText(el('span'), () => t('job.meta', { n: p.project.scenes.length, s: Math.round(presetSeconds(p)), aspect: p.project.aspect })))))));
+  $('offer-link').addEventListener('click', () => track('offer_clicked'));
+}
+
 async function main() {
   initI18n();
   if (matchMedia('(hover: none)').matches) $('lib-sub').dataset.i18n = 'lib.subTouch';
   applyI18n(document);
-  initTheme(); initLangPicker(); initChrome(); initInstall(); initToolbar(); initModal();
+  initTheme(); initLangPicker(); initChrome(); initInstall(); initToolbar(); initModal(); buildJobs();
   onLangChange(() => { refreshBound(); renderStats(); applyFilters(); syncHero(); });
   $('result-count').textContent = t('loading');
 
