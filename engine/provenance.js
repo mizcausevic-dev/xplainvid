@@ -7,7 +7,6 @@
 import { STYLE_MAP } from '../styles/index.js';
 import { STYLE_INTENTS } from '../styles/intents.js';
 import { PRESETS, TEMPLATES } from '../app/presets.js';
-import { SAMPLES } from '../app/samples.js';
 
 export const CAPTION_KEY = '@caption';
 const norm = (v) => String(v ?? '').trim();
@@ -23,7 +22,7 @@ export function contentFields(style) {
 
 // placeholder copy in the ready-made projects: style id -> key -> values, and the captions
 const placeholders = new Map(), placeholderCaptions = new Set();
-for (const { project } of [...PRESETS, ...TEMPLATES, ...SAMPLES]) for (const s of project.scenes) {
+for (const { project } of [...PRESETS, ...TEMPLATES]) for (const s of project.scenes) {
   if (s.caption) placeholderCaptions.add(norm(s.caption));
   for (const [k, v] of Object.entries(s.payload)) {
     const id = `${s.style}.${k}`; if (!placeholders.has(id)) placeholders.set(id, new Set());

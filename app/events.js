@@ -4,7 +4,6 @@
 //
 //   style_previewed { style, surface }   studio_opened {}            cli_copied { style }     json_copied { style }
 //   link_copied { style }                mp4_exported { source, style?, ext }       props_edited { source, style }
-//   notes_opened { own }                 sample_played { sample }  sample_opened { sample }
 //   preset_opened { preset }             offer_clicked {}
 export function track(name, detail = {}) {
   try {
