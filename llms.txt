@@ -21,72 +21,72 @@ The CLI runs from a clone of https://github.com/mizcausevic-dev/xplainvid (it is
 
 ## Product & Launch
 
-- [Studio Laptop Reveal](https://mizcausevic-dev.github.io/xplainvid/#style=laptop-reveal): `laptop-reveal`, 3D, 14 s. A machined laptop opens on a turntable; its live screen carries your product into frame.
-- [Floating Phone Orbit](https://mizcausevic-dev.github.io/xplainvid/#style=phone-orbit): `phone-orbit`, 3D, 14 s. A floating smartphone turns in studio light while its feature cards peel off the screen and orbit it.
-- [Frosted Glass Panels](https://mizcausevic-dev.github.io/xplainvid/#style=glass-panels): `glass-panels`, 3D, 14 s. Three frosted UI layers swing from an exploded side view into one composed interface, with callouts.
-- [Bento Keynote](https://mizcausevic-dev.github.io/xplainvid/#style=bento-keynote): `bento-keynote`, 2D, 13 s. A keynote-style bento grid: tiles land one by one with big stats and live mini charts, then the headline expands.
-- [Launch Countdown](https://mizcausevic-dev.github.io/xplainvid/#style=launch-countdown): `launch-countdown`, 2D, 11 s. A kinetic 3-2-1 with radial wipes and beat flashes, then the product name bursts into confetti with the launch date.
-- [Milestone Counter](https://mizcausevic-dev.github.io/xplainvid/#style=milestone-counter): `milestone-counter`, 2D, 14 s. An odometer counter climbs with a self-drawing growth chart, milestones pop, and a badge bursts with the number.
+- [Studio Laptop Reveal](https://mizcausevic-dev.github.io/xplainvid/library/laptop-reveal/): `laptop-reveal`, 3D, 14 s. A machined laptop opens on a turntable; its live screen carries your product into frame.
+- [Floating Phone Orbit](https://mizcausevic-dev.github.io/xplainvid/library/phone-orbit/): `phone-orbit`, 3D, 14 s. A floating smartphone turns in studio light while its feature cards peel off the screen and orbit it.
+- [Frosted Glass Panels](https://mizcausevic-dev.github.io/xplainvid/library/glass-panels/): `glass-panels`, 3D, 14 s. Three frosted UI layers swing from an exploded side view into one composed interface, with callouts.
+- [Bento Keynote](https://mizcausevic-dev.github.io/xplainvid/library/bento-keynote/): `bento-keynote`, 2D, 13 s. A keynote-style bento grid: tiles land one by one with big stats and live mini charts, then the headline expands.
+- [Launch Countdown](https://mizcausevic-dev.github.io/xplainvid/library/launch-countdown/): `launch-countdown`, 2D, 11 s. A kinetic 3-2-1 with radial wipes and beat flashes, then the product name bursts into confetti with the launch date.
+- [Milestone Counter](https://mizcausevic-dev.github.io/xplainvid/library/milestone-counter/): `milestone-counter`, 2D, 14 s. An odometer counter climbs with a self-drawing growth chart, milestones pop, and a badge bursts with the number.
 
 ## Shorts & Hooks
 
-- [Kinetic Stomp](https://mizcausevic-dev.github.io/xplainvid/#style=kinetic-stomp): `kinetic-stomp`, 2D, 11 s. A sentence slams in word by word on a 120 bpm grid, then restacks into a full-bleed type poster.
-- [Top Five Countdown](https://mizcausevic-dev.github.io/xplainvid/#style=top-five): `top-five`, 2D, 14 s. A ranked countdown: flip-in hero cards with drawn icons dock into a leaderboard, then a gold #1 reveal.
-- [Quiz Clock](https://mizcausevic-dev.github.io/xplainvid/#style=quiz-clock): `quiz-clock`, 2D, 12 s. A question, four answer tiles and a ticking ring timer, then the right answer locks in green with a score popup.
-- [Receipt Reveal](https://mizcausevic-dev.github.io/xplainvid/#style=receipt-reveal): `receipt-reveal`, 2D, 12 s. A thermal receipt prints line by line, tears off, and the total gets circled in red marker with a verdict.
-- [Streak Tracker](https://mizcausevic-dev.github.io/xplainvid/#style=streak-tracker): `streak-tracker`, 2D, 12 s. A 30-day challenge grid fills day by day with a flame streak counter, one missed day cracks it, then a Day 30 stamp.
-- [Hot Take Cards](https://mizcausevic-dev.github.io/xplainvid/#style=hot-take-cards): `hot-take-cards`, 2D, 13 s. Social-post cards fly onto a pile with spinning counters, then the boldest take zooms out as the hero quote.
+- [Kinetic Stomp](https://mizcausevic-dev.github.io/xplainvid/library/kinetic-stomp/): `kinetic-stomp`, 2D, 11 s. A sentence slams in word by word on a 120 bpm grid, then restacks into a full-bleed type poster.
+- [Top Five Countdown](https://mizcausevic-dev.github.io/xplainvid/library/top-five/): `top-five`, 2D, 14 s. A ranked countdown: flip-in hero cards with drawn icons dock into a leaderboard, then a gold #1 reveal.
+- [Quiz Clock](https://mizcausevic-dev.github.io/xplainvid/library/quiz-clock/): `quiz-clock`, 2D, 12 s. A question, four answer tiles and a ticking ring timer, then the right answer locks in green with a score popup.
+- [Receipt Reveal](https://mizcausevic-dev.github.io/xplainvid/library/receipt-reveal/): `receipt-reveal`, 2D, 12 s. A thermal receipt prints line by line, tears off, and the total gets circled in red marker with a verdict.
+- [Streak Tracker](https://mizcausevic-dev.github.io/xplainvid/library/streak-tracker/): `streak-tracker`, 2D, 12 s. A 30-day challenge grid fills day by day with a flame streak counter, one missed day cracks it, then a Day 30 stamp.
+- [Hot Take Cards](https://mizcausevic-dev.github.io/xplainvid/library/hot-take-cards/): `hot-take-cards`, 2D, 13 s. Social-post cards fly onto a pile with spinning counters, then the boldest take zooms out as the hero quote.
 
 ## AI & Dev
 
-- [Terminal Launch](https://mizcausevic-dev.github.io/xplainvid/#style=terminal-launch): `terminal-launch`, 2D, 12 s. A command types itself, output streams, and the product name lands with a clean pull-back.
-- [Code Diff Cinema](https://mizcausevic-dev.github.io/xplainvid/#style=code-diff): `code-diff`, 2D, 14 s. Syntax-lit code, red and green diff lines sweeping in, and a dolly-zoom onto the change that matters.
-- [Agent Swarm](https://mizcausevic-dev.github.io/xplainvid/#style=agent-swarm): `agent-swarm`, 2D, 14 s. An orchestrator dispatches work to a team of agents, tracks every status chip, and pulls the results back together.
-- [Transformer Flow](https://mizcausevic-dev.github.io/xplainvid/#style=transformer-flow): `transformer-flow`, 3D, 16 s. Token cubes rise through glass attention layers, beams link every word to its context, and the next token emerges at the top.
-- [Isometric Architecture](https://mizcausevic-dev.github.io/xplainvid/#style=iso-architecture): `iso-architecture`, 2D, 14 s. Isometric service blocks assemble, packets flow through the system, a bottleneck glows red, and the fix lands.
-- [Cost Showdown](https://mizcausevic-dev.github.io/xplainvid/#style=cost-showdown): `cost-showdown`, 2D, 12 s. Options square off in a poster-style versus layout: bars and coin stacks grow, the cheapest is crowned, and a savings stamp slams down.
+- [Terminal Launch](https://mizcausevic-dev.github.io/xplainvid/library/terminal-launch/): `terminal-launch`, 2D, 12 s. A command types itself, output streams, and the product name lands with a clean pull-back.
+- [Code Diff Cinema](https://mizcausevic-dev.github.io/xplainvid/library/code-diff/): `code-diff`, 2D, 14 s. Syntax-lit code, red and green diff lines sweeping in, and a dolly-zoom onto the change that matters.
+- [Agent Swarm](https://mizcausevic-dev.github.io/xplainvid/library/agent-swarm/): `agent-swarm`, 2D, 14 s. An orchestrator dispatches work to a team of agents, tracks every status chip, and pulls the results back together.
+- [Transformer Flow](https://mizcausevic-dev.github.io/xplainvid/library/transformer-flow/): `transformer-flow`, 3D, 16 s. Token cubes rise through glass attention layers, beams link every word to its context, and the next token emerges at the top.
+- [Isometric Architecture](https://mizcausevic-dev.github.io/xplainvid/library/iso-architecture/): `iso-architecture`, 2D, 14 s. Isometric service blocks assemble, packets flow through the system, a bottleneck glows red, and the fix lands.
+- [Cost Showdown](https://mizcausevic-dev.github.io/xplainvid/library/cost-showdown/): `cost-showdown`, 2D, 12 s. Options square off in a poster-style versus layout: bars and coin stacks grow, the cheapest is crowned, and a savings stamp slams down.
 
 ## Investigations
 
-- [Evidence Board](https://mizcausevic-dev.github.io/xplainvid/#style=evidence-board): `evidence-board`, 2D, 14 s. A red string links pinned photos, memos and notes as the camera hunts across a lamp-lit cork board, then the case card lands.
-- [Redacted Dossier](https://mizcausevic-dev.github.io/xplainvid/#style=redacted-dossier): `redacted-dossier`, 2D, 13 s. Typed findings fill a noir case file, redaction bars wipe in, stamps slam, and one bar lifts to expose the key line.
-- [Flight Recorder](https://mizcausevic-dev.github.io/xplainvid/#style=flight-recorder): `flight-recorder`, 2D, 14 s. Telemetry traces draw on an orange data-recorder screen while warnings flag the timeline and a countdown runs to the final data point.
-- [Forensic Diorama](https://mizcausevic-dev.github.io/xplainvid/#style=forensic-diorama): `forensic-diorama`, 3D, 14 s. A spotlight sweeps a miniature crime-scene room as numbered evidence markers pop up with labels under a slow orbiting camera.
-- [Pyramid Collapse](https://mizcausevic-dev.github.io/xplainvid/#style=pyramid-collapse): `pyramid-collapse`, 2D, 14 s. A pyramid of recruits fills from the top while money flows up, the base fails to fill, cracks and collapses into the final loss figure.
-- [Split Timeline](https://mizcausevic-dev.github.io/xplainvid/#style=split-timeline): `split-timeline`, 2D, 14 s. Two locations run side by side with synchronized clocks and ticking events, then converge into one frame for the reveal.
+- [Evidence Board](https://mizcausevic-dev.github.io/xplainvid/library/evidence-board/): `evidence-board`, 2D, 14 s. A red string links pinned photos, memos and notes as the camera hunts across a lamp-lit cork board, then the case card lands.
+- [Redacted Dossier](https://mizcausevic-dev.github.io/xplainvid/library/redacted-dossier/): `redacted-dossier`, 2D, 13 s. Typed findings fill a noir case file, redaction bars wipe in, stamps slam, and one bar lifts to expose the key line.
+- [Flight Recorder](https://mizcausevic-dev.github.io/xplainvid/library/flight-recorder/): `flight-recorder`, 2D, 14 s. Telemetry traces draw on an orange data-recorder screen while warnings flag the timeline and a countdown runs to the final data point.
+- [Forensic Diorama](https://mizcausevic-dev.github.io/xplainvid/library/forensic-diorama/): `forensic-diorama`, 3D, 14 s. A spotlight sweeps a miniature crime-scene room as numbered evidence markers pop up with labels under a slow orbiting camera.
+- [Pyramid Collapse](https://mizcausevic-dev.github.io/xplainvid/library/pyramid-collapse/): `pyramid-collapse`, 2D, 14 s. A pyramid of recruits fills from the top while money flows up, the base fails to fill, cracks and collapses into the final loss figure.
+- [Split Timeline](https://mizcausevic-dev.github.io/xplainvid/library/split-timeline/): `split-timeline`, 2D, 14 s. Two locations run side by side with synchronized clocks and ticking events, then converge into one frame for the reveal.
 
 ## Business & Maps
 
-- [Halftone News Map](https://mizcausevic-dev.github.io/xplainvid/#style=halftone-map): `halftone-map`, 2D, 14 s. A newsprint map printed in halftone dots: a red route draws between places while numbered callouts and a locator inset pop in.
-- [Globe Arcs](https://mizcausevic-dev.github.io/xplainvid/#style=globe-arcs): `globe-arcs`, 3D, 14 s. A dot-matrix globe turns in deep space as glowing arcs launch between cities and per-hub counters climb.
-- [Bar Chart Race](https://mizcausevic-dev.github.io/xplainvid/#style=bar-race): `bar-race`, 2D, 15 s. Bars race across the years, overtaking each other while a giant year ticker rolls and the leader takes the crown.
-- [Compound Curve](https://mizcausevic-dev.github.io/xplainvid/#style=compound-curve): `compound-curve`, 2D, 14 s. A compounding curve accelerates while coin stacks grow beside it, ending on balance versus contributions.
-- [Territory Timelapse](https://mizcausevic-dev.github.io/xplainvid/#style=territory-timelapse): `territory-timelapse`, 2D, 16 s. Realms on a parchment map of an invented continent grow and shrink across the centuries while the year rolls on.
-- [Strait Chokepoint](https://mizcausevic-dev.github.io/xplainvid/#style=strait-chokepoint): `strait-chokepoint`, 2D, 15 s. Ships stream through a narrow strait while a trade gauge rises, then a blockage halts traffic and costs tick up.
+- [Halftone News Map](https://mizcausevic-dev.github.io/xplainvid/library/halftone-map/): `halftone-map`, 2D, 14 s. A newsprint map printed in halftone dots: a red route draws between places while numbered callouts and a locator inset pop in.
+- [Globe Arcs](https://mizcausevic-dev.github.io/xplainvid/library/globe-arcs/): `globe-arcs`, 3D, 14 s. A dot-matrix globe turns in deep space as glowing arcs launch between cities and per-hub counters climb.
+- [Bar Chart Race](https://mizcausevic-dev.github.io/xplainvid/library/bar-race/): `bar-race`, 2D, 15 s. Bars race across the years, overtaking each other while a giant year ticker rolls and the leader takes the crown.
+- [Compound Curve](https://mizcausevic-dev.github.io/xplainvid/library/compound-curve/): `compound-curve`, 2D, 14 s. A compounding curve accelerates while coin stacks grow beside it, ending on balance versus contributions.
+- [Territory Timelapse](https://mizcausevic-dev.github.io/xplainvid/library/territory-timelapse/): `territory-timelapse`, 2D, 16 s. Realms on a parchment map of an invented continent grow and shrink across the centuries while the year rolls on.
+- [Strait Chokepoint](https://mizcausevic-dev.github.io/xplainvid/library/strait-chokepoint/): `strait-chokepoint`, 2D, 15 s. Ships stream through a narrow strait while a trade gauge rises, then a blockage halts traffic and costs tick up.
 
 ## Science & 3D
 
-- [Flat Vector Cosmos](https://mizcausevic-dev.github.io/xplainvid/#style=flat-cosmos): `flat-cosmos`, 2D, 12 s. Layered flat planets drift by while a beam of light splits through a prism into a labelled spectrum.
-- [Black Hole Lensing](https://mizcausevic-dev.github.io/xplainvid/#style=black-hole): `black-hole`, 3D, 14 s. A ray-traced black hole bends its own glowing disk and the stars behind it, with cinematic callouts.
-- [Cell Voyage](https://mizcausevic-dev.github.io/xplainvid/#style=cell-voyage): `cell-voyage`, 2D, 13 s. Rack-focus into a living cell, tour labelled organelles, then dive onto the membrane as molecules stream through channels.
-- [Scale Tower](https://mizcausevic-dev.github.io/xplainvid/#style=scale-tower): `scale-tower`, 3D, 14 s. A towering stack of units rises past a person, buildings and masts as the camera climbs to a top-down total.
-- [Exploded Machine](https://mizcausevic-dev.github.io/xplainvid/#style=exploded-engine): `exploded-engine`, 3D, 14 s. A gearbox flies apart into a labelled exploded view, turns on its axis, then snaps back together.
-- [Domino Scale](https://mizcausevic-dev.github.io/xplainvid/#style=domino-scale): `domino-scale`, 3D, 14 s. Each domino is 1.5x bigger than the last: a tiny flick snowballs into a giant fall while a counter tracks the growth.
+- [Flat Vector Cosmos](https://mizcausevic-dev.github.io/xplainvid/library/flat-cosmos/): `flat-cosmos`, 2D, 12 s. Layered flat planets drift by while a beam of light splits through a prism into a labelled spectrum.
+- [Black Hole Lensing](https://mizcausevic-dev.github.io/xplainvid/library/black-hole/): `black-hole`, 3D, 14 s. A ray-traced black hole bends its own glowing disk and the stars behind it, with cinematic callouts.
+- [Cell Voyage](https://mizcausevic-dev.github.io/xplainvid/library/cell-voyage/): `cell-voyage`, 2D, 13 s. Rack-focus into a living cell, tour labelled organelles, then dive onto the membrane as molecules stream through channels.
+- [Scale Tower](https://mizcausevic-dev.github.io/xplainvid/library/scale-tower/): `scale-tower`, 3D, 14 s. A towering stack of units rises past a person, buildings and masts as the camera climbs to a top-down total.
+- [Exploded Machine](https://mizcausevic-dev.github.io/xplainvid/library/exploded-engine/): `exploded-engine`, 3D, 14 s. A gearbox flies apart into a labelled exploded view, turns on its axis, then snaps back together.
+- [Domino Scale](https://mizcausevic-dev.github.io/xplainvid/library/domino-scale/): `domino-scale`, 3D, 14 s. Each domino is 1.5x bigger than the last: a tiny flick snowballs into a giant fall while a counter tracks the growth.
 
 ## Ideas & Education
 
-- [Stick Logic](https://mizcausevic-dev.github.io/xplainvid/#style=stick-logic): `stick-logic`, 2D, 14 s. A crisp stick figure acts out your idea: a wall drops, gets cut into steps, and the figure climbs to the flag.
-- [Whiteboard Sketch](https://mizcausevic-dev.github.io/xplainvid/#style=whiteboard-sketch): `whiteboard-sketch`, 2D, 14 s. A marker draws your process on a whiteboard: title, doodled steps, arrows, and a red-circled conclusion.
-- [Pareto Lever](https://mizcausevic-dev.github.io/xplainvid/#style=pareto-lever): `pareto-lever`, 2D, 12 s. A tiny weight tips a giant load: the 80/20 rule as studio-lit balance physics and a Pareto band.
-- [Dark Math Canvas](https://mizcausevic-dev.github.io/xplainvid/#style=dark-math): `dark-math`, 2D, 14 s. A dark coordinate plane: a curve plots itself, a tangent sweeps and traces the derivative, the equation transforms.
-- [Ink Essay](https://mizcausevic-dev.github.io/xplainvid/#style=ink-essay): `ink-essay`, 2D, 14 s. A book-essay page: a quote writes itself in wet ink, a brush underlines it, an ink drawing grows, a seal is pressed.
-- [Paper Collage](https://mizcausevic-dev.github.io/xplainvid/#style=paper-collage): `paper-collage`, 2D, 12 s. Vintage cut-paper collage: torn shapes, ransom-note letters, halftone photo, stamps and tape, animated in 12 fps stop-motion.
+- [Stick Logic](https://mizcausevic-dev.github.io/xplainvid/library/stick-logic/): `stick-logic`, 2D, 14 s. A crisp stick figure acts out your idea: a wall drops, gets cut into steps, and the figure climbs to the flag.
+- [Whiteboard Sketch](https://mizcausevic-dev.github.io/xplainvid/library/whiteboard-sketch/): `whiteboard-sketch`, 2D, 14 s. A marker draws your process on a whiteboard: title, doodled steps, arrows, and a red-circled conclusion.
+- [Pareto Lever](https://mizcausevic-dev.github.io/xplainvid/library/pareto-lever/): `pareto-lever`, 2D, 12 s. A tiny weight tips a giant load: the 80/20 rule as studio-lit balance physics and a Pareto band.
+- [Dark Math Canvas](https://mizcausevic-dev.github.io/xplainvid/library/dark-math/): `dark-math`, 2D, 14 s. A dark coordinate plane: a curve plots itself, a tangent sweeps and traces the derivative, the equation transforms.
+- [Ink Essay](https://mizcausevic-dev.github.io/xplainvid/library/ink-essay/): `ink-essay`, 2D, 14 s. A book-essay page: a quote writes itself in wet ink, a brush underlines it, an ink drawing grows, a seal is pressed.
+- [Paper Collage](https://mizcausevic-dev.github.io/xplainvid/library/paper-collage/): `paper-collage`, 2D, 12 s. Vintage cut-paper collage: torn shapes, ransom-note letters, halftone photo, stamps and tape, animated in 12 fps stop-motion.
 
 ## Art & Motion
 
-- [Swiss Grid](https://mizcausevic-dev.github.io/xplainvid/#style=swiss-grid): `swiss-grid`, 2D, 12 s. Red and black blocks slide across a strict column grid while oversized type snaps into a poster.
-- [Neon Glitch](https://mizcausevic-dev.github.io/xplainvid/#style=neon-glitch): `neon-glitch`, 2D, 10 s. Hard-cut flash words, RGB split and slice glitches, then a neon headline decrypts over a night city.
-- [Liquid Glass](https://mizcausevic-dev.github.io/xplainvid/#style=liquid-glass): `liquid-glass`, 3D, 12 s. A morphing glass blob refracts bold poster type and a striped accent disc behind it.
-- [Fluid Shader](https://mizcausevic-dev.github.io/xplainvid/#style=fluid-shader): `fluid-shader`, 3D, 10 s. Domain-warped satin fluid with iridescent sheen, an iris reveal and a slow push under your headline.
-- [Paper Parallax](https://mizcausevic-dev.github.io/xplainvid/#style=paper-parallax): `paper-parallax`, 2D, 12 s. A pop-up paper landscape pans in deep parallax as a balloon traveller drifts past signposts to a title card.
-- [Sports Telestrator](https://mizcausevic-dev.github.io/xplainvid/#style=telestrator): `telestrator`, 2D, 12 s. A play runs on a top-down pitch, freezes, and a telestrator pen circles, arrows and scribbles the breakdown.
+- [Swiss Grid](https://mizcausevic-dev.github.io/xplainvid/library/swiss-grid/): `swiss-grid`, 2D, 12 s. Red and black blocks slide across a strict column grid while oversized type snaps into a poster.
+- [Neon Glitch](https://mizcausevic-dev.github.io/xplainvid/library/neon-glitch/): `neon-glitch`, 2D, 10 s. Hard-cut flash words, RGB split and slice glitches, then a neon headline decrypts over a night city.
+- [Liquid Glass](https://mizcausevic-dev.github.io/xplainvid/library/liquid-glass/): `liquid-glass`, 3D, 12 s. A morphing glass blob refracts bold poster type and a striped accent disc behind it.
+- [Fluid Shader](https://mizcausevic-dev.github.io/xplainvid/library/fluid-shader/): `fluid-shader`, 3D, 10 s. Domain-warped satin fluid with iridescent sheen, an iris reveal and a slow push under your headline.
+- [Paper Parallax](https://mizcausevic-dev.github.io/xplainvid/library/paper-parallax/): `paper-parallax`, 2D, 12 s. A pop-up paper landscape pans in deep parallax as a balloon traveller drifts past signposts to a title card.
+- [Sports Telestrator](https://mizcausevic-dev.github.io/xplainvid/library/telestrator/): `telestrator`, 2D, 12 s. A play runs on a top-down pitch, freezes, and a telestrator pen circles, arrows and scribbles the breakdown.

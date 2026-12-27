@@ -1,0 +1,56 @@
+/* Static style pages in library/. Header, footer, buttons and code lines come from ui.css and gallery.css. */
+.sp { padding-top: 24px; padding-bottom: 72px; }
+.sp h1 { font-size: clamp(32px, 4.2vw, 56px); font-weight: 800; letter-spacing: -0.04em; line-height: 1.04; text-wrap: balance; }
+.sp h2 { font-size: clamp(20px, 2vw, 26px); font-weight: 800; letter-spacing: -0.03em; }
+.sp > section { margin-top: clamp(40px, 5vw, 64px); }
+.sp a:not(.btn):not(.sp-card) { color: var(--text); text-underline-offset: 3px; }
+.sp-crumbs { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 28px; font-size: 13px; color: var(--text-3); }
+.sp-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: clamp(24px, 4vw, 56px); align-items: center; }
+.sp-phrase { margin: 14px 0 0; font: 700 17px/1.35 var(--font-display); color: var(--text); }
+.sp-lead { margin: 10px 0 0; max-width: 60ch; font-size: 16.5px; line-height: 1.55; color: var(--text-2); }
+.sp-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.sp-facts { margin: 18px 0 0; font-size: 13.5px; color: var(--text-3); }
+.sp-view { display: grid; gap: 12px; justify-items: center; }
+/* one fixed 16:9 box for every shape, so switching never moves the page */
+.sp-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #050507; border: 1px solid var(--line-2); border-radius: 16px; }
+.sp-stage img, .sp-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
+.sp-stage iframe { pointer-events: none; }
+.sp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: clamp(24px, 4vw, 56px); }
+.sp-list { display: grid; gap: 8px; margin: 14px 0 0; padding-left: 1.1em; color: var(--text-2); line-height: 1.5; }
+.sp-prompt { margin: 14px 0 0; font-size: 15.5px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.sp-note { margin: 8px 0 0; font-size: 14px; line-height: 1.55; color: var(--text-2); }
+.sp-table { margin-top: 16px; overflow-x: auto; }
+.sp-table table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.45; }
+.sp-table th, .sp-table td { padding: 11px 16px 11px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.sp-table thead th { font-size: 12.5px; color: var(--text-3); }
+.sp-table tbody th { width: 26%; font-weight: 600; }
+.sp-table td { color: var(--text-2); }
+.sp-table td:nth-child(2) { width: 24%; }
+.sp .codeline { margin-top: 16px; }
+.sp-json { margin-top: 14px; }
+.sp-json summary { width: max-content; padding: 6px 0; font-weight: 600; font-size: 14px; cursor: pointer; }
+.sp-json .btn { margin: 6px 0 10px; }
+.sp-json pre { max-height: 420px; margin: 0; padding: 16px; overflow: auto; font: 500 12.5px/1.6 var(--font-mono); background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; }
+.sp-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 16px; margin: 18px 0 0; padding: 0; list-style: none; }
+.sp-card { display: block; color: var(--text); text-decoration: none; border-radius: 12px; }
+.sp-card img { display: block; width: 100%; height: auto; border-radius: 12px; background: var(--media-bg); }
+.sp-card h3 { margin-top: 10px; font: 700 15px/1.3 var(--font-display); }
+.sp-card:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
+.sp-card p { margin: 3px 0 0; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+.sp-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; font-size: 14px; color: var(--text-2); }
+.sp-foot p { margin: 0; }
+.sp-foot a { color: var(--text); text-underline-offset: 3px; }
+.sp-foot p + p a { margin-right: 16px; }
+
+@media (max-width: 900px) {
+  .sp-top, .sp-cols { grid-template-columns: minmax(0, 1fr); }
+  .sp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .sp-actions .btn { flex: 1 1 100%; }
+  .sp-table thead { display: none; }
+  .sp-table tr { display: grid; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .sp-table tbody th, .sp-table td, .sp-table td:nth-child(2) { width: auto; padding: 0; border: 0; }
+  .sp-table td:nth-child(2) { font-size: 12.5px; color: var(--text-3); }
+  .sp-table td:nth-child(3) { margin-top: 4px; }
+}

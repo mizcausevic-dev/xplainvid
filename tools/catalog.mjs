@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Regenerates everything derived from the style registry: the README.md catalog (between <!-- catalog:start --> and
-// <!-- catalog:end -->), llms.txt (the catalog for AI agents, https://llmstxt.org) and sitemap.xml.
+// <!-- catalog:end -->), llms.txt (the catalog for AI agents, https://llmstxt.org), sitemap.xml and the
+// static style pages in library/ (tools/style-pages.mjs).
 //   node tools/catalog.mjs          rewrite the files
 //   node tools/catalog.mjs --check  exit 1 if any of them is out of date (for CI)
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stylePages } from './style-pages.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const README = join(ROOT, 'README.md');
@@ -37,6 +39,7 @@ const next = readme.slice(0, a) + block + readme.slice(b + END.length);
 // (plus the canonical, Open Graph and JSON-LD URLs in index.html and the Sitemap line in robots.txt).
 const SITE = 'https://mizcausevic-dev.github.io/xplainvid/';
 const REPO = 'https://github.com/mizcausevic-dev/xplainvid';
+const POSTER = [640, 360]; // the 16:9 size in tools/posters.mjs
 const one = (x) => String(x).replace(/\s+/g, ' ').trim();
 const llms = ['# XplainVid', '',
   `> Open-source (MIT) library of ${STYLES.length} explainer-video styles rendered from pure code. Every frame is a function of time and a JSON payload, so the same input always gives the same video. Preview, edit and export MP4 in the browser, or render with the CLI. Styles come with a procedural soundtrack, and every style works in 16:9, 9:16 and 1:1.`, '',
@@ -55,21 +58,22 @@ const llms = ['# XplainVid', '',
 for (const c of COLLECTIONS) {
   const list = STYLES.filter((x) => x.collection === c.id);
   if (!list.length) continue;
-  llms.push(`## ${one(c.title)}`, '', ...list.map((x) => `- [${one(x.title)}](${SITE}#style=${x.id}): \`${x.id}\`, ${x.tech.toUpperCase()}, ${x.duration} s. ${one(x.tagline)}`), '');
+  llms.push(`## ${one(c.title)}`, '', ...list.map((x) => `- [${one(x.title)}](${SITE}library/${x.id}/): \`${x.id}\`, ${x.tech.toUpperCase()}, ${x.duration} s. ${one(x.tagline)}`), '');
 }
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${['', 'studio.html', 'thumbs.html'].map((x) => `  <url><loc>${SITE}${x}</loc></url>`).join('\n')}
+${['', 'studio.html', 'thumbs.html', 'library/', ...STYLES.map((s) => `library/${s.id}/`)].map((x) => `  <url><loc>${SITE}${x}</loc></url>`).join('\n')}
 </urlset>
 `;
 
-const files = [['README.md', next], ['llms.txt', llms.join('\n')], ['sitemap.xml', sitemap]];
+const pages = stylePages({ STYLES, COLLECTIONS, site: SITE, repo: REPO, posterSize: POSTER });
+const files = [['README.md', next], ['llms.txt', llms.join('\n')], ['sitemap.xml', sitemap], ...pages];
 const current = (f) => (existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f), 'utf8') : null);
 const stale = files.filter(([f, body]) => current(f) !== body);
 if (process.argv.includes('--check')) {
   if (stale.length) { console.error(`${stale.map(([f]) => f).join(', ')} out of date. Run: node tools/catalog.mjs`); process.exit(1); }
-  console.log(`README.md catalog, llms.txt and sitemap.xml are up to date (${STYLES.length} styles).`);
+  console.log(`README.md catalog, llms.txt, sitemap.xml and library/ are up to date (${STYLES.length} styles).`);
 } else {
-  for (const [f, body] of stale) writeFileSync(join(ROOT, f), body);
+  for (const [f, body] of stale) { mkdirSync(dirname(join(ROOT, f)), { recursive: true }); writeFileSync(join(ROOT, f), body); }
   console.log(`${stale.length ? `Updated ${stale.map(([f]) => f).join(', ')}` : 'Already up to date'}: ${STYLES.length} styles.`);
 }

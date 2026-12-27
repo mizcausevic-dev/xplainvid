@@ -131,7 +131,7 @@
       <div class="hero-copy">
         <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span data-i18n="hero.eyebrow">Open source · MIT · Runs in your browser</span></p>
         <h1 id="hero-title"><span data-i18n="hero.title1">Explainer videos</span> <span class="grad" data-i18n="hero.title2">from pure code.</span></h1>
-        <p class="hero-sub" data-i18n="hero.sub">Preview, edit and export MP4 right in your browser, with a procedural soundtrack scored to every style. Every frame is a function of time, so renders are deterministic, scriptable and free.</p>
+        <p class="hero-sub" data-i18n="hero.sub">No keyframes, no warped AI text, no render queue. Edit the copy or the JSON, preview it live, and export a deterministic 1080p or 4K MP4 with a procedural soundtrack, right in your browser.</p>
         <div class="hero-ctas">
           <a class="btn btn-primary btn-lg" href="studio.html"><svg aria-hidden="true"><use href="#i-studio"/></svg><span data-i18n="hero.cta">Start in Studio</span></a>
           <a class="btn btn-lg" href="#library" id="browse-link"><span data-i18n="hero.browse">Browse styles</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
@@ -141,6 +141,7 @@
           <li class="stat"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span id="stat-collections">8 collections</span></li>
           <li class="stat"><svg aria-hidden="true"><use href="#i-browser"/></svg><span>16:9 · 9:16 · 1:1</span></li>
           <li class="stat stat-accent"><span data-i18n="stat.cost">$0 render bills</span></li>
+          <li><a class="stat stat-link" href="thumbs.html" data-i18n="stat.thumbs">+ Matching thumbnails</a></li>
         </ul>
         <ul class="specs" aria-label="Output specs" data-i18n-aria="spec.label">
           <li data-i18n="spec.res">1080p and 4K</li>
@@ -192,9 +193,9 @@
           <button role="tab" id="itab-skill" aria-controls="ipanel-skill" aria-selected="false" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-spark"/></svg><span data-i18n="install.skill">Claude Code skill</span></button>
         </div>
         <div class="install-panel" role="tabpanel" id="ipanel-browser" aria-labelledby="itab-browser">
-          <p data-i18n="install.browserText">Nothing to install. Pick a style, edit the copy, export an MP4.</p>
+          <p data-i18n="install.browserText">Open this style in Studio, change the words, export an MP4. Nothing to install.</p>
           <div class="codeline"><span class="prompt" aria-hidden="true">↗</span><code id="code-browser">studio.html</code>
-            <button class="btn btn-sm copy-btn" type="button" data-copy="code-browser"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-done" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="copy">Copy</span></button>
+            <a class="btn btn-sm" id="launch-style" href="studio.html"><span data-i18n="install.launch">Launch this style</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
           </div>
         </div>
         <div class="install-panel" role="tabpanel" id="ipanel-cli" aria-labelledby="itab-cli" hidden>
@@ -208,8 +209,31 @@
           <div class="codeline codeline-wrap"><span class="prompt" aria-hidden="true">›</span><code id="code-skill">Read skill/xplainvid/SKILL.md, then make me a 12-second explainer video about my product in a fitting XplainVid style and export it to MP4.</code>
             <button class="btn btn-sm copy-btn" type="button" data-copy="code-skill"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-done" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="copy">Copy</span></button>
           </div>
+          <p class="install-also" data-i18n="install.changelog">Or turn a release into a video:</p>
+          <div class="codeline codeline-wrap"><span class="prompt" aria-hidden="true">›</span><code id="code-changelog">Read skill/xplainvid/SKILL.md, then turn the latest entry of my CHANGELOG.md into a 14-second Code Diff Cinema clip (code-diff) and export it to MP4.</code>
+            <button class="btn btn-sm copy-btn" type="button" data-copy="code-changelog"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-done" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="copy">Copy</span></button>
+          </div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="why" aria-labelledby="why-title">
+    <div class="wrap why-grid">
+      <div>
+        <h2 id="why-title" data-i18n="why.title">Why pure code</h2>
+        <p class="lib-sub" data-i18n="why.sub">AI video guesses at pixels. XplainVid draws exactly what you wrote.</p>
+        <p class="why-privacy"><svg aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="why.privacy">No account, no upload, no tracking. Unreleased screenshots and numbers you use in the browser never reach a server.</span></p>
+      </div>
+      <table class="why-table">
+        <thead><tr><td></td><th scope="col">XplainVid</th><th scope="col" data-i18n="why.other">Typical AI video tool</th></tr></thead>
+        <tbody>
+            <tr><th scope="row" data-i18n="why.r1">Text and UI</th><td data-i18n="why.r1a">Drawn from your exact words, the same on every render</td><td data-i18n="why.r1b">Generated pixels: letters can warp, and each run differs</td></tr>
+            <tr><th scope="row" data-i18n="why.r2">Cost per render</th><td data-i18n="why.r2a">$0, encoded on your machine</td><td data-i18n="why.r2b">Usually credits or a subscription</td></tr>
+            <tr><th scope="row" data-i18n="why.r3">Your material</th><td data-i18n="why.r3a">Stays in your browser</td><td data-i18n="why.r3b">Usually uploaded to the vendor</td></tr>
+            <tr><th scope="row" data-i18n="why.r4">Workflow</th><td data-i18n="why.r4a">Browser, command line or Claude Code</td><td data-i18n="why.r4b">Prompt, wait, prompt again</td></tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
@@ -222,6 +246,12 @@
         </div>
         <button class="btn" id="surprise" type="button"><svg aria-hidden="true"><use href="#i-dice"/></svg><span data-i18n="hero.surprise">Surprise me</span></button>
       </div>
+
+      <section class="jobs" aria-labelledby="jobs-title">
+        <h3 id="jobs-title" data-i18n="job.title">Start from a job</h3>
+        <p data-i18n="job.sub">Ready-made projects. Open one in Studio and swap in your words.</p>
+        <ul class="job-list" id="job-list"></ul>
+      </section>
 
       <div class="lib-layout">
         <aside class="sidebar" aria-label="Filter styles" data-i18n-aria="filter.label">
@@ -284,6 +314,19 @@
       </div>
     </div>
   </section>
+  <section class="offer" aria-labelledby="offer-title">
+    <div class="wrap offer-grid">
+      <div>
+        <h2 id="offer-title" data-i18n="offer.title">Want one that is unmistakably yours?</h2>
+        <p class="lib-sub" data-i18n="offer.sub">XplainVid is free and MIT licensed. Kinetic Gain, the team behind it, takes on custom work.</p>
+        <a class="btn btn-lg" id="offer-link" href="https://kineticgain.com/?utm_source=xplainvid&amp;utm_medium=site&amp;utm_campaign=custom-work" target="_blank" rel="noopener"><span data-i18n="offer.cta">Talk to Kinetic Gain</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
+      </div>
+      <ul class="offer-list">
+        <li><h3 data-i18n="offer.a">Custom style</h3><p data-i18n="offer.aText">A coded video style locked to your design system, fonts and motion rules.</p></li>
+        <li><h3 data-i18n="offer.b">Release videos in CI</h3><p data-i18n="offer.bText">The render CLI wired into your GitHub Actions, so each release ships with a branded video.</p></li>
+      </ul>
+    </div>
+  </section>
 </main>
 
 <footer class="site-footer">
@@ -299,6 +342,7 @@
         <li><a href="index.html" data-i18n="nav.styles">Styles</a></li>
         <li><a href="studio.html" data-i18n="footer.studio">Studio</a></li>
         <li><a href="thumbs.html" data-i18n="footer.thumbs">Thumbnails</a></li>
+        <li><a href="library/" data-i18n="footer.pages">All style pages</a></li>
       </ul>
     </nav>
     <nav class="footer-col" aria-labelledby="ft-res">
