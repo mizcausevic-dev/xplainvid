@@ -89,6 +89,9 @@ numbers are clamped, invalid colors fall back to the default. Write within the l
   `captions.style`: `bold` (boxed), `minimal` (shadowed), `karaoke` (word highlight). `position`: `bottom` | `middle`.
 - `audio.mood`: `auto` (most common style mood) or `pulse calm tense uplift cinematic playful noir epic`.
   Music and SFX are procedural and deterministic; `music`/`sfx` are 0..1 levels.
+- Fill every text, number and list field of each scene from the user's facts, or set it to `""` (`[""]` for a list).
+  Fields left out show the style's demo copy: the renderer warns per scene, and `--strict` refuses to render.
+  Never invent a number, name, quote or price to fill a field.
 - Max 30 scenes. Unknown styles are skipped with a warning (`--strict` turns warnings into errors).
 
 Render it: `node tools/render.mjs --project project.json --out out/video.mp4`.

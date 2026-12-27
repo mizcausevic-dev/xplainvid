@@ -12,7 +12,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,11 @@ const { resolvePayload, encodePayload, decodePayload, ASPECTS, isAspect } = awai
 const { validateProject, emptyProject, LIMITS, TRANSITIONS } = await import('../engine/compose.js');
 const { MOODS, SFX_IDS } = await import('../engine/audio.js');
 const { STYLES, STYLE_MAP, COLLECTIONS, getStyle } = await import('../styles/index.js');
+const { INTENTS, STYLE_INTENTS } = await import('../styles/intents.js');
+const { CAPTION_KEY, contentFields, fieldState, sampleFields, sampleReport } = await import('../engine/provenance.js');
+const { planScript, derivedOrigin, aiPrompt, jsonFromReply } = await import('../engine/script.js');
+const { PRESETS, TEMPLATES } = await import('../app/presets.js');
+const { SCRIPTS } = await import('./scripts.mjs');
 
 const has = (bin, arg = '-version') => { const r = spawnSync(bin, [arg], { stdio: 'ignore' }); return !r.error && r.status === 0; };
 let chromium = null, GL_ARGS = [];
@@ -325,10 +330,121 @@ describe('style registry contract', () => {
   });
 });
 
+// ------------------------------------------------------------------------------------------------ sample content
+describe('sample content: never ship a style\'s demo copy by accident', () => {
+  const words = (s) => String(s).toLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]+/gu) || [];
+  // the only words the script builder may add by itself
+  const OWN = new Set(words('Before After How it works What it costs Launching Releasing Opening Starting Shipping mo yr wk day hr'));
+  /** Problems in a payload built for a script: fields left to their demo value, and words the script never said. */
+  function leaks(styleId, payload, script) {
+    const st = STYLE_MAP[styleId], said = new Set(words(script)), digits = script.replace(/,/g, ''), out = [];
+    for (const f of contentFields(st)) {
+      if (!Object.hasOwn(payload, f.key)) { out.push(`${styleId}.${f.key} is not filled, so the demo value would show`); continue; }
+      if (f.type === 'number') { // written as digits, or scaled ("1.2 million")
+        const v = payload[f.key]; if (v !== 0 && !digits.includes(String(v)) && ![1e3, 1e6, 1e9].some((k) => digits.includes(String(v / k)))) out.push(`${styleId}.${f.key} = ${v} is not in the script`);
+        continue;
+      }
+      for (const w of [payload[f.key]].flat().flatMap(words)) if (!said.has(w) && !OWN.has(w)) out.push(`${styleId}.${f.key} says "${w}", the script does not`);
+    }
+    return out;
+  }
+  const scene = (style, more = {}) => validateProject({ version: 1, scenes: [{ style, ...more }] }).project.scenes[0];
+
+  it('every style declares its intents, and every key named there exists', () => {
+    assert.deepEqual(Object.keys(STYLE_INTENTS).sort(), STYLES.map((s) => s.id).sort());
+    for (const s of STYLES) {
+      const m = STYLE_INTENTS[s.id];
+      assert.ok(m.intents.length && m.intents.every((i) => INTENTS[i]), `${s.id} intents`); assert.ok(m.needs.length, `${s.id} needs`);
+      for (const k of [...(m.neutral || []), ...(m.content || [])]) assert.ok(s.fields.some((f) => f.key === k), `${s.id} names unknown field ${k}`);
+      assert.ok(sampleFields(scene(s.id)).length, `${s.id}: its own demo copy must be reported`);
+    }
+  });
+  it('the leak check itself catches a missing field, a demo number and an invented word', () => {
+    const [line] = planScript('Deskmate answers email.'); const { style, payload } = line.options[0];
+    assert.deepEqual(leaks(style, payload, 'Deskmate answers email.'), []);
+    const gap = { ...payload }; delete gap[contentFields(STYLE_MAP[style])[0].key];
+    assert.equal(leaks(style, gap, 'Deskmate answers email.').length, 1);
+    assert.ok(leaks('milestone-counter', STYLE_MAP['milestone-counter'].defaults, 'Deskmate answers email.').length > 3);
+  });
+  assert.equal(SCRIPTS.length, 20);
+  for (const s of SCRIPTS) it(`script ${s.id} (${s.kind}): zero sample values, right intents, no off-topic style`, () => {
+    const plan = planScript(s.text); assert.equal(plan.length, s.lines.length);
+    plan.forEach((line, i) => {
+      assert.ok(s.lines[i].includes(line.intent), `line ${i + 1} read as ${line.intent}, expected ${s.lines[i].join(' or ')}`);
+      assert.ok(line.options.length >= 3, `line ${i + 1} offers alternatives`);
+      for (const o of line.options) {
+        assert.deepEqual(leaks(o.style, o.payload, s.text), [], `line ${i + 1}`);
+        assert.ok(!STYLE_INTENTS[o.style].topic || ['SaaS', 'Dev tool'].includes(s.kind) || (STYLE_INTENTS[o.style].topic === 'software' && s.software), `${o.style} is off-topic for a ${s.kind} script`);
+        // nothing is cut, coerced or refilled on the way into a project, with or without the origin marks
+        const sc = scene(o.style, { payload: o.payload, caption: line.text, origin: derivedOrigin(o.style) });
+        for (const [k, v] of Object.entries(o.payload)) assert.deepEqual(sc.payload[k], v, `${o.style}.${k} survives the validator`);
+        assert.deepEqual(sampleFields(sc), [], `line ${i + 1} ${o.style}`);
+      }
+    });
+  });
+  it('bullets keep their items and heading; one number is never pulled out of several; no pick cuts a line that fits elsewhere', () => {
+    const pick = (text, i = 0) => planScript(text)[i].options[0];
+    assert.deepEqual(pick('v3.2 is out.\n\n- Dark mode\n- CSV export', 1).payload.points ?? pick('v3.2 is out.\n\n- Dark mode\n- CSV export', 1).payload.items, ['Dark mode', 'CSV export']);
+    assert.equal(pick('v3.2 is out.\n\n- Dark mode\n- CSV export', 1).payload.title, 'v3.2 is out');
+    const fee = 'A 1% fee on $500,000 costs you $5,000 every year.';
+    assert.equal(planScript(`Hello there.\n\n${fee}`)[1].intent, 'statement'); assert.ok(JSON.stringify(pick(`Hello there.\n\n${fee}`, 1).payload).includes('A 1% fee on $500,000 costs'));
+    assert.ok(!JSON.stringify(pick('Hello there.\n\nNorthside Heating answers the phone 24 hours a day.', 1).payload).includes('…'));
+  });
+  it('reads awkward input without inventing anything', () => {
+    assert.deepEqual(planScript(''), []); assert.deepEqual(planScript(null), []); assert.equal(planScript('a\n\n'.repeat(200)).length, 30);
+    for (const text of ['!!!', '42', '💥💥💥', '<img src=x onerror=alert(1)>', 'x'.repeat(5000), '"', '$', 'from 1 to 2', '__proto__: constructor, toString'])
+      for (const l of planScript(text)) for (const o of l.options) assert.deepEqual(leaks(o.style, o.payload, text).filter((m) => !/x…|says "x+"/.test(m)), [], JSON.stringify(text.slice(0, 40)));
+  });
+  it('a value stops being sample when edited, and is sample again after a reset', () => {
+    const st = STYLE_MAP['milestone-counter'], f = (k) => st.fields.find((x) => x.key === k), sc = scene(st.id);
+    assert.equal(fieldState(sc, f('label')), 'sample');
+    sc.payload.label = 'happy customers'; assert.equal(fieldState(sc, f('label')), 'user');
+    sc.payload.label = st.defaults.label; assert.equal(fieldState(sc, f('label')), 'sample');
+    sc.origin = { label: 'kept' }; assert.equal(fieldState(sc, f('label')), 'user');
+    // one demo item left in a list the user edited still counts
+    sc.payload.milestones = ['Our first office', st.defaults.milestones[1]]; assert.equal(fieldState(sc, f('milestones')), 'sample');
+    sc.payload.milestones = ['']; assert.equal(fieldState(sc, f('milestones')), 'user');
+  });
+  it('origin marks survive a save and load; anything else in there is dropped', () => {
+    assert.deepEqual(scene('kinetic-stomp', { origin: { sentence: 'derived', [CAPTION_KEY]: 'kept' } }).origin, { sentence: 'derived', [CAPTION_KEY]: 'kept' });
+    for (const origin of ['kept', ['kept'], 7, null, { nope: 'kept' }, { sentence: 'user' }, { sentence: { toString: 'kept' } }, JSON.parse('{"__proto__":{"sentence":"kept"},"constructor":"kept"}')])
+      assert.equal(Object.hasOwn(scene('kinetic-stomp', { origin }), 'origin'), false, JSON.stringify(origin));
+    assert.equal({}.sentence, undefined);
+  });
+  it('templates and presets carry placeholder copy only, and all of it is reported', () => {
+    for (const t of [...PRESETS, ...TEMPLATES]) {
+      const report = sampleReport(validateProject(t.project).project);
+      t.project.scenes.forEach((s, i) => {
+        const st = STYLE_MAP[s.style], reported = new Set(report.find((r) => r.index === i)?.fields.map((f) => f.key));
+        for (const f of contentFields(st)) {
+          assert.ok(Object.hasOwn(s.payload, f.key), `${t.id} scene ${i + 1}: ${s.style}.${f.key} would show the demo value`);
+          const own = [s.payload[f.key]].flat().filter((v) => String(v).trim()), demo = [st.defaults[f.key]].flat();
+          assert.ok(!own.some((v) => demo.includes(v)), `${t.id} scene ${i + 1}: ${s.style}.${f.key} repeats demo copy`);
+          if (own.length) assert.ok(reported.has(f.key), `${t.id} scene ${i + 1}: ${s.style}.${f.key} is placeholder copy but not reported`);
+        }
+      });
+    }
+  });
+  it('the AI prompt has the script, styles and format, and a reply is read out of any wrapping', () => {
+    const p = aiPrompt(SCRIPTS[0].text);
+    for (const x of ['Deskmate reads your help docs', 'kinetic-stomp', '"scenes"']) assert.ok(p.includes(x), x);
+    const json = '{"version":1,"scenes":[{"style":"kinetic-stomp","payload":{"sentence":"A {brace} here"}}]}';
+    for (const reply of [json, `Here you go:\n\`\`\`json\n${json}\n\`\`\`\nEnjoy!`, `Sure. ${json} Done.`]) assert.equal(validateProject(jsonFromReply(reply)).project.scenes[0].payload.sentence, 'A {brace} here');
+    for (const bad of ['', 'no json', '{"version":1', '[]', null]) assert.equal(validateProject(jsonFromReply(bad)).project.scenes.length, 0, String(bad));
+  });
+  it('the command line warns about sample content and --strict fails on it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'xv-sample-'));
+    const run = (project, ...more) => { const f = join(dir, 'p.json'); writeFileSync(f, JSON.stringify(project)); return spawnSync(process.execPath, [join(ROOT, 'tools/render.mjs'), '--project', f, '--out', join(dir, 'o.mp4'), ...more], { encoding: 'utf8' }); };
+    try {
+      const demo = run({ version: 1, scenes: [{ style: 'milestone-counter' }] }, '--strict');
+      assert.equal(demo.status, 2, demo.stderr); assert.match(demo.stderr, /Scene 1 .*sample content.*/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
 // ------------------------------------------------------------------------------------------------ CLI (no browser)
 describe('ready-made projects and style pages', () => {
   it('every preset survives the validator unchanged: real styles, known fields, nothing cut short', async () => {
-    const { PRESETS } = await import('../app/presets.js');
     for (const { id, project } of PRESETS) {
       const r = validateProject(project);
       assert.deepEqual(r.errors, [], id);
@@ -503,7 +619,7 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     const href = await page.locator('.job').nth(1).getAttribute('href');
     await page.goto(`${srv.url}/${href}`); await page.waitForFunction(() => window.XVStudio?.ready);
     assert.equal(await page.inputValue('#doc-title'), 'GitHub release');
-    assert.deepEqual(await page.evaluate(() => window.XVStudio.project.scenes.map((s) => s.style)), ['terminal-launch', 'code-diff', 'bento-keynote']);
+    assert.deepEqual(await page.evaluate(() => window.XVStudio.project.scenes.map((s) => s.style)), ['terminal-launch', 'code-diff', 'swiss-grid']);
     // edits are announced once per style, not once per keystroke
     await page.evaluate(() => { window.seen = []; });
     const field = page.locator('#main input[type="text"]:visible, input[type="text"]:not(#doc-title):visible').first();
@@ -542,6 +658,52 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
       else { await page.waitForTimeout(3500); assert.equal(await page.isHidden('#support-note'), true); }
       await page.close();
     }
+  });
+  it('script review: Deskmate becomes five scenes with no sample content; swap, edit, reset, Fix and AI reply work', async () => {
+    const errs = await visit('studio.html', 800, async (page) => {
+      const project = () => page.evaluate(() => JSON.parse(JSON.stringify(window.XVStudio.project)));
+      await page.waitForFunction(() => window.XVStudio?.ready);
+      await page.click('#btn-script'); await page.fill('#script-text', SCRIPTS[0].text); await page.click('#script-go');
+      assert.equal(await page.locator('#review-list > li').count(), 5);
+      assert.equal((await project()).scenes.length, 0, 'nothing is built before the review is confirmed');
+      await page.waitForFunction(() => document.querySelectorAll('#review-list canvas.is-ready').length >= 2, null, { timeout: 15000 }); // the looks are drawn, not blank
+      const swap = page.locator('#review-list > li').nth(0).locator('.rv-pick').nth(1); await swap.click();
+      assert.equal(await swap.getAttribute('aria-pressed'), 'true');
+      await page.click('#review-go');
+      let p = await project(); assert.equal(p.scenes.length, 5);
+      assert.equal(p.scenes[0].style, planScript(SCRIPTS[0].text)[0].options[1].style, 'the swapped look is used');
+      assert.deepEqual(sampleReport(p), []);
+      await page.click('#btn-export'); assert.equal(await page.locator('#preflight').isVisible(), false);
+      assert.match(await page.locator('#exp-go').innerText(), /Export MP4|Record WebM/); await page.keyboard.press('Escape');
+      await page.setViewportSize({ width: 390, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'no sideways scroll on a phone');
+      await page.setViewportSize({ width: 1366, height: 860 });
+      // resetting a scene brings the demo copy back, so the warning comes back with it
+      await page.locator('#pane-scene button', { hasText: 'Reset to' }).first().click();
+      assert.equal(sampleReport(await project()).length, 1);
+      await page.click('#btn-export'); assert.equal(await page.locator('#preflight').isVisible(), true);
+      assert.equal(await page.locator('#exp-go').innerText(), 'Export with sample content');
+      await page.locator('#preflight .link-btn').first().click(); await page.waitForTimeout(150);
+      assert.equal(await page.locator('#dlg-export').evaluate((d) => d.open), false);
+      const first = sampleReport(await project())[0].fields;
+      assert.equal(await page.evaluate(() => document.activeElement.closest('[data-field]')?.dataset.field), first[0].key, 'Fix puts the cursor in the field');
+      await page.keyboard.type('Mine'); await page.locator('[data-field][data-state="sample"] .link-btn').first().click();
+      assert.equal(sampleReport(await project())[0]?.fields.length ?? 0, first.length - 2, 'one edited, one kept');
+      // a reply that vouches for its own demo copy is still flagged
+      await page.click('#btn-script'); await page.click('#script-ai-open');
+      await page.fill('#ai-reply', 'nothing useful'); await page.click('#ai-go'); assert.equal(await page.locator('#ai-error').isVisible(), true);
+      await page.fill('#ai-reply', 'Sure:\n```json\n{"version":1,"title":"T","scenes":[{"style":"milestone-counter","payload":{"company":"Deskmate"},"origin":{"label":"kept","value":"derived"}}]}\n```'); await page.click('#ai-go');
+      p = await project(); assert.equal(p.scenes.length, 1);
+      const keys = sampleReport(p)[0].fields.map((f) => f.key); assert.ok(keys.includes('label') && keys.includes('value') && !keys.includes('company'), keys.join());
+    });
+    assert.deepEqual(errs, []);
+  });
+  it('gallery: exporting a style with demo copy asks first', async () => {
+    const errs = await visit(`index.html#style=${STYLES[0].id}`, 2500, async (page) => {
+      await page.click('#act-export');
+      assert.equal(await page.locator('#pv-export-anyway').isVisible(), true); assert.match(await page.locator('#pv-export-label').innerText(), /^\d+ fields/);
+      await page.click('#pv-export-cancel'); assert.equal(await page.locator('#pv-export').isVisible(), false);
+    });
+    assert.deepEqual(errs, []);
   });
   it('studio.html', async () => {
     assert.deepEqual(await visit('studio.html', 3000), []);
@@ -607,6 +769,12 @@ describe('e2e: CLI render', { skip: SKIP_E2E || (!HAVE_FFMPEG && 'ffmpeg/ffprobe
     assert.equal(Number(v.nb_read_frames), 60);
     assert.ok(Math.abs(Number(j.format.duration) - 2) < 0.06, `duration ${j.format.duration}`);
     assert.equal(a?.codec_name, 'aac'); assert.equal(Number(a.sample_rate), 48000); assert.equal(a.channels, 2);
+  });
+  it('--strict renders a project built from a script, because nothing in it is sample content', async () => {
+    const file = join(dir, 'deskmate.json'), out = join(dir, 'still.png'), line = planScript(SCRIPTS[0].text)[0];
+    writeFileSync(file, JSON.stringify({ version: 1, scenes: [{ ...line.options[0], caption: line.text, duration: 5 }] }));
+    const r = await run(['--project', file, '--still', '2', '--scale', '0.25', '--out', out, '--strict']);
+    assert.equal(r.code, 0, r.err); assert.ok(existsSync(out)); assert.doesNotMatch(r.err, /sample content/);
   });
   it('renders a 2-scene 9:16 project without audio', async () => {
     const pj = join(dir, 'p.json'), out = join(dir, 'p.mp4');

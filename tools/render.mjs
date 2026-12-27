@@ -79,7 +79,7 @@ Output
   --no-audio             skip the procedural soundtrack
   --frames-only <dir>    write PNG frames (+ soundtrack.wav, project.json) instead of an MP4; no ffmpeg needed
   --still <seconds>      render a single PNG frame (to --out, default out/<name>-<t>s.png)
-  --strict               treat project warnings (skipped scenes, unknown values) as errors
+  --strict               fail on warnings: sample content left in a scene, skipped scenes, unknown values
   --quiet | --verbose    less / more output on stderr
 
 Exit codes: 0 ok, 1 render or encode failure, 2 invalid input, 3 missing dependency (ffmpeg / Playwright), 130 interrupted.
@@ -137,8 +137,8 @@ class Progress {
 
 // ------------------------------------------------------------------ registry commands (no browser needed)
 async function registry() {
-  const [{ STYLES, getStyle, COLLECTIONS }, compose] = await Promise.all([import('../styles/index.js'), import('../engine/compose.js')]);
-  return { STYLES, getStyle, COLLECTIONS, ...compose };
+  const [{ STYLES, getStyle, COLLECTIONS }, compose, provenance] = await Promise.all([import('../styles/index.js'), import('../engine/compose.js'), import('../engine/provenance.js')]);
+  return { STYLES, getStyle, COLLECTIONS, ...compose, ...provenance };
 }
 
 function describeStyle(s) {
@@ -207,6 +207,7 @@ function buildProject(o, R) {
   }
   const v = R.validateProject(project);
   warnings.push(...v.errors);
+  for (const r of R.sampleReport(v.project)) warnings.push(`Scene ${r.index + 1} (${r.style}) still shows sample content: ${r.fields.map((f) => (f.key === R.CAPTION_KEY ? 'caption' : f.key)).join(', ')}. Set each field, or use "" to leave it blank.`);
   if (!v.project.scenes.length) throw new CliError(`The project has no renderable scenes.${v.errors.length ? '\n  - ' + v.errors.join('\n  - ') : ''}`);
   return { project: v.project, warnings };
 }

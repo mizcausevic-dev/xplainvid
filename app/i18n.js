@@ -186,6 +186,7 @@ const en = {
   'offer.bText': 'The render CLI wired into your GitHub Actions, so each release ships with a branded video.',
   'offer.cta': 'Talk to Kinetic Gain',
   'footer.pages': 'All style pages',
+  'export.sample': '{n} fields still show sample content. Edit them first, or export the demo as it is.', 'export.anyway': 'Export with sample content',
 };
 
 const es = {
@@ -239,6 +240,7 @@ const es = {
   'offer.sub': 'XplainVid es gratis y con licencia MIT. Kinetic Gain, el equipo que lo creó, hace trabajos a medida.', 'offer.a': 'Estilo a medida', 'offer.aText': 'Un estilo de video en código fiel a tu sistema de diseño, tus fuentes y tus reglas de animación.',
   'offer.b': 'Videos de versión en CI', 'offer.bText': 'La CLI integrada en tus GitHub Actions para que cada versión salga con un video de tu marca.', 'offer.cta': 'Hablar con Kinetic Gain',
   'footer.pages': 'Páginas de estilos',
+  'export.sample': '{n} campos aún muestran contenido de ejemplo. Edítalos primero o exporta la demo tal cual.', 'export.anyway': 'Exportar con contenido de ejemplo',
 };
 
 const fr = {
@@ -292,6 +294,7 @@ const fr = {
   'offer.sub': 'XplainVid est gratuit et sous licence MIT. Kinetic Gain, l’équipe qui l’a créé, réalise du sur-mesure.', 'offer.a': 'Style sur mesure', 'offer.aText': 'Un style vidéo codé, fidèle à votre design system, vos polices et vos règles d’animation.',
   'offer.b': 'Vidéos de version en CI', 'offer.bText': 'La CLI intégrée à vos GitHub Actions, pour que chaque version sorte avec une vidéo à votre image.', 'offer.cta': 'Contacter Kinetic Gain',
   'footer.pages': 'Pages des styles',
+  'export.sample': '{n} champs affichent encore du contenu d’exemple. Modifiez-les d’abord, ou exportez la démo telle quelle.', 'export.anyway': 'Exporter avec le contenu d’exemple',
 };
 
 const de = {
@@ -345,6 +348,7 @@ const de = {
   'offer.sub': 'XplainVid ist kostenlos und MIT-lizenziert. Kinetic Gain, das Team dahinter, übernimmt individuelle Aufträge.', 'offer.a': 'Eigener Stil', 'offer.aText': 'Ein programmierter Videostil nach deinem Designsystem, deinen Schriften und Motion-Regeln.',
   'offer.b': 'Release-Videos in CI', 'offer.bText': 'Die Render-CLI in deinen GitHub Actions, damit jedes Release mit einem Video im Markenlook erscheint.', 'offer.cta': 'Mit Kinetic Gain sprechen',
   'footer.pages': 'Alle Stilseiten',
+  'export.sample': '{n} Felder zeigen noch Beispielinhalte. Erst bearbeiten oder die Demo so exportieren.', 'export.anyway': 'Mit Beispielinhalten exportieren',
 };
 
 const ptBR = {
@@ -398,6 +402,7 @@ const ptBR = {
   'offer.sub': 'O XplainVid é gratuito e tem licença MIT. A Kinetic Gain, equipe que o criou, faz trabalhos sob medida.', 'offer.a': 'Estilo sob medida', 'offer.aText': 'Um estilo de vídeo em código, fiel ao seu design system, fontes e regras de movimento.',
   'offer.b': 'Vídeos de release no CI', 'offer.bText': 'A CLI integrada ao seu GitHub Actions, para cada release sair com um vídeo da sua marca.', 'offer.cta': 'Falar com a Kinetic Gain',
   'footer.pages': 'Páginas de estilos',
+  'export.sample': '{n} campos ainda mostram conteúdo de exemplo. Edite-os primeiro ou exporte a demo como está.', 'export.anyway': 'Exportar com conteúdo de exemplo',
 };
 
 const ja = {
@@ -451,6 +456,7 @@ const ja = {
   'offer.sub': 'XplainVid は無料で MIT ライセンスです。開発元の Kinetic Gain がカスタム制作も承ります。', 'offer.a': 'カスタムスタイル', 'offer.aText': 'デザインシステム、フォント、モーションのルールに合わせたコード製の動画スタイル。',
   'offer.b': 'CI でリリース動画', 'offer.bText': 'レンダリング CLI を GitHub Actions に組み込み、リリースごとにブランド動画を公開。', 'offer.cta': 'Kinetic Gain に相談する',
   'footer.pages': 'スタイル別ページ',
+  'export.sample': '{n} 項目がサンプルのままです。先に編集するか、デモのまま書き出してください。', 'export.anyway': 'サンプルのまま書き出す',
 };
 
 const zhCN = {
@@ -504,6 +510,7 @@ const zhCN = {
   'offer.sub': 'XplainVid 免费并采用 MIT 许可证。其背后的团队 Kinetic Gain 承接定制工作。', 'offer.a': '定制风格', 'offer.aText': '严格遵循你的设计系统、字体和动效规范的代码视频风格。',
   'offer.b': '在 CI 中生成发布视频', 'offer.bText': '将渲染命令行接入你的 GitHub Actions，每次发布都附带品牌视频。', 'offer.cta': '联系 Kinetic Gain',
   'footer.pages': '全部风格页面',
+  'export.sample': '还有 {n} 个字段是示例内容。请先修改，或按演示原样导出。', 'export.anyway': '按示例内容导出',
 };
 
 const ko = {
@@ -557,6 +564,7 @@ const ko = {
   'offer.sub': 'XplainVid는 무료이며 MIT 라이선스입니다. 만든 팀인 Kinetic Gain이 맞춤 작업도 진행합니다.', 'offer.a': '맞춤 스타일', 'offer.aText': '디자인 시스템, 글꼴, 모션 규칙에 맞춘 코드 기반 영상 스타일.',
   'offer.b': 'CI 릴리스 영상', 'offer.bText': '렌더링 CLI를 GitHub Actions에 연결해 릴리스마다 브랜드 영상을 함께 공개합니다.', 'offer.cta': 'Kinetic Gain에 문의하기',
   'footer.pages': '전체 스타일 페이지',
+  'export.sample': '{n}개 항목이 아직 예시 내용입니다. 먼저 수정하거나 데모 그대로 내보내세요.', 'export.anyway': '예시 내용으로 내보내기',
 };
 
 export const STRINGS = { en, es, fr, de, 'pt-BR': ptBR, ja, 'zh-CN': zhCN, ko };

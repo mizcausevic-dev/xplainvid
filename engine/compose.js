@@ -7,6 +7,7 @@ import { Stage, ASPECTS, isAspect, resolvePayload, loadFonts, loadThree } from '
 import lib from './lib.js';
 import { STYLE_MAP } from '../styles/index.js';
 import { MOODS } from './audio.js';
+import { cleanOrigin } from './provenance.js';
 
 export const TRANSITIONS = ['cut', 'fade', 'slide', 'wipe', 'zoom', 'whip'];
 export const TRANSITION_TIME = 0.6;
@@ -37,8 +38,9 @@ export function emptyProject() {
 }
 
 /** Make a scene for a style with sensible defaults (payload resolved from the style's defaults). */
-export function makeScene(style, { payload = {}, duration, transition = 'fade', caption = '' } = {}) {
-  return { style: style.id, payload: resolvePayload(style, payload), duration: clamp(Math.round(num(duration, style.duration) * 10) / 10, LIMITS.minDur, LIMITS.maxDur), transition: TRANSITIONS.includes(transition) ? transition : 'fade', caption: cleanText(caption, LIMITS.caption) };
+export function makeScene(style, { payload = {}, duration, transition = 'fade', caption = '', origin = null } = {}) {
+  const marks = cleanOrigin(style, origin);
+  return { style: style.id, payload: resolvePayload(style, payload), duration: clamp(Math.round(num(duration, style.duration) * 10) / 10, LIMITS.minDur, LIMITS.maxDur), transition: TRANSITIONS.includes(transition) ? transition : 'fade', caption: cleanText(caption, LIMITS.caption), ...(marks && { origin: marks }) };
 }
 
 /**
@@ -67,13 +69,14 @@ export function validateProject(json) {
     const style = Object.prototype.hasOwnProperty.call(STYLE_MAP, id) ? STYLE_MAP[id] : null;
     if (!style) { errors.push(`Scene ${i + 1} uses an unknown style "${cleanText(id, 40)}" and was skipped.`); return; }
     const payload = isObj(s.payload) ? s.payload : {};
-    const transition = TRANSITIONS.includes(s.transition) ? s.transition : 'fade';
+    const transition = TRANSITIONS.includes(s.transition) ? s.transition : 'fade', marks = cleanOrigin(style, s.origin);
     p.scenes.push({
       style: style.id,
       payload: resolvePayload(style, payload),
       duration: clamp(Math.round(num(s.duration, style.duration) * 100) / 100, LIMITS.minDur, LIMITS.maxDur),
       transition,
       caption: cleanText(s.caption, LIMITS.caption),
+      ...(marks && { origin: marks }),
     });
   });
   if (isObj(src.audio)) {

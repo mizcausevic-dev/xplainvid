@@ -9,6 +9,7 @@ import { initI18n, t, tn, applyI18n, setLang, getLang, onLangChange, LANGS } fro
 import { cliCommand, projectJson } from './recipes.js';
 import { track } from './events.js';
 import { PRESETS, presetSeconds } from './presets.js';
+import { sampleFields } from '../engine/provenance.js';
 
 // ---------------------------------------------------------------- utilities
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
@@ -668,6 +669,7 @@ function closeModal() {
   if (!M.open) return;
   M.open = false; M.token++;
   M.loop?.pause(); stopAudio(); M.exporting?.abort();
+  if (!M.exporting) exportUI(false);
   if (M.dlg.open) M.dlg.close();
   document.body.classList.remove('modal-open');
   if (/(^|[#&])style=/.test(location.hash)) history.replaceState(history.state, '', location.pathname + location.search);
@@ -685,6 +687,7 @@ function step(dir) {
 function showStyle(e, { aspect = '16:9', edits = {} } = {}) {
   M.entry = e; M.aspect = isAspect(aspect) ? aspect : '16:9';
   M.edits = sanitizeEdits(e.s, edits); M.edited = false;
+  if (!M.exporting) exportUI(false);
   $('pv-title').textContent = e.title;
   $('pv-coll').textContent = e.collTitle || '';
   const list = modalList();
@@ -870,8 +873,18 @@ function exportUI(on, label = '', p = 0) {
   if (label) $('pv-export-label').textContent = label;
   $('pv-export-fill').style.transform = `scaleX(${clamp(p, 0, 1)})`;
 }
+/** The gallery previews demo copy, so a video exported from here says so first and asks for a second, explicit click. */
+function askExport() {
+  if (M.exporting) return;
+  const n = sampleFields({ style: M.entry.id, payload: resolvePayload(M.entry.s, M.edits) }).length;
+  if (!n) { exportMp4(); return; }
+  setPlaying(false);
+  exportUI(true, t('export.sample', { n }), 0);
+  $('pv-export-fill').parentElement.hidden = true; $('pv-export-anyway').hidden = false;
+}
 async function exportMp4() {
   if (M.exporting) return;
+  $('pv-export-fill').parentElement.hidden = false; $('pv-export-anyway').hidden = true;
   let ex, au = null;
   try { ex = await import('../engine/export.js'); }
   catch (err) { console.warn('[xplainvid] export module unavailable', err); toast(t('export.unavailable'), { error: true }); return; }
@@ -985,8 +998,9 @@ function initModal() {
   $('act-prompt').addEventListener('click', () => copyAction(fillPrompt(), 'toast.prompt'));
   $('act-link').addEventListener('click', async () => { if (await copyAction(`${location.href.split('#')[0]}#${hashFor()}`, 'toast.link')) track('link_copied', { style: M.entry.id }); });
   $('act-png').addEventListener('click', downloadPng);
-  $('act-export').addEventListener('click', exportMp4);
-  $('pv-export-cancel').addEventListener('click', () => M.exporting?.abort());
+  $('act-export').addEventListener('click', askExport);
+  $('pv-export-cancel').addEventListener('click', () => { if (M.exporting) M.exporting.abort(); else exportUI(false); });
+  $('pv-export-anyway').addEventListener('click', exportMp4);
   new ResizeObserver(() => { if (M.open) fitModal(); }).observe(M.stageEl);
 
   M.dlg.addEventListener('keydown', (ev) => {

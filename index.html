@@ -390,7 +390,10 @@
             <div class="pv-export-card" role="status" aria-live="polite">
               <p class="pv-export-label" id="pv-export-label">Preparing export</p>
               <div class="pv-export-bar"><span id="pv-export-fill"></span></div>
-              <button class="btn btn-sm" id="pv-export-cancel" type="button" data-i18n="act.cancel">Cancel</button>
+              <div class="pv-export-actions">
+                <button class="btn btn-sm" id="pv-export-cancel" type="button" data-i18n="act.cancel">Cancel</button>
+                <button class="btn btn-sm" id="pv-export-anyway" type="button" data-i18n="export.anyway" hidden>Export with sample content</button>
+              </div>
             </div>
           </div>
         </div>

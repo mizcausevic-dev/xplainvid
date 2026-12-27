@@ -61,6 +61,20 @@ export function downloadBlob(blob, filename);
 ```
 Prefer WebCodecs H.264 + AAC (or Opus) in MP4 via `vendor/mp4-muxer/mp4-muxer.mjs`; fall back to VP9 in MP4; last resort MediaRecorder WebM.
 
+## Where values come from (engine/provenance.js, engine/script.js, styles/intents.js)
+Nobody should publish a style's demo copy by accident, so every content field has a state:
+- `sample`: equal to the style's demo value or to placeholder copy in `app/presets.js` (lists are compared item by item).
+  It is worked out by comparing, never stored, so an edit, a reset or a style change cannot leave it out of date.
+- `derived`: filled from the user's script. `user`: anything else, including sample text the user chose to keep.
+- A scene may carry `"origin": { "<field key>" | "@caption": "derived" | "kept" }`. `validateProject` drops everything else in it.
+  Editing a field removes its mark, and a reset removes them all.
+- `sampleReport(project)` lists what is left. Studio and the gallery show it before export, the CLI prints it, `--strict` fails on it.
+
+`planScript(text)` turns a script into scenes. It is pure and deterministic, and it holds to three rules: every content field is
+filled from the script or left blank, a style with a `topic` needs evidence of that topic in the script, and a line with nothing
+specific in it gets a typographic style. `tests/scripts.mjs` has 20 scripts that check this. Replies pasted into "Improve with your
+AI" go through `validateProject`, and their `origin` marks are dropped.
+
 ## URL conventions
 - Gallery deep link: `index.html#style=<id>` (optionally `&aspect=9:16&p=<base64url payload>`) opens the preview modal.
 - Studio: `studio.html#project=<base64url project JSON>` or `studio.html#style=<id>&p=<payload>` (seeds a 1-scene project).
