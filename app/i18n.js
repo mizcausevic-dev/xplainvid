@@ -611,9 +611,10 @@ export function setLang(code) {
 
 export function onLangChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
-/** Translate a key; {name} placeholders are filled from vars. Falls back to English, then the key. */
+/** Translate a key; {name} placeholders are filled from vars. Falls back to English, then to nothing: never the key itself. */
 export function t(key, vars) {
-  let s = STRINGS[lang]?.[key] ?? en[key] ?? key;
+  let s = STRINGS[lang]?.[key] ?? en[key];
+  if (s === undefined) { console.warn(`[xplainvid] no text for "${key}"`); return ''; }
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
   return s;
 }
@@ -622,8 +623,10 @@ export function t(key, vars) {
 export function tn(base, n) { return t(n === 1 ? `${base}.one` : `${base}.other`, { n: n.toLocaleString(lang) }); }
 
 export function applyI18n(root = document) {
-  for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
-  for (const el of root.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
-  for (const el of root.querySelectorAll('[data-i18n-ph]')) el.setAttribute('placeholder', t(el.dataset.i18nPh));
-  for (const el of root.querySelectorAll('[data-i18n-tip]')) el.setAttribute('data-tip', t(el.dataset.i18nTip));
+  // a key without a text keeps the English already in the page
+  const each = (attr, prop, set) => { for (const el of root.querySelectorAll(`[${attr}]`)) { const s = t(el.dataset[prop]); if (s) set(el, s); } };
+  each('data-i18n', 'i18n', (el, s) => { el.textContent = s; });
+  each('data-i18n-aria', 'i18nAria', (el, s) => el.setAttribute('aria-label', s));
+  each('data-i18n-ph', 'i18nPh', (el, s) => el.setAttribute('placeholder', s));
+  each('data-i18n-tip', 'i18nTip', (el, s) => el.setAttribute('data-tip', s));
 }
