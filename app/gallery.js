@@ -1,4 +1,4 @@
-// XplainVid gallery: hero player, filterable style library with lazy stills + live hover previews,
+// XplainVid home page: release notes turned into a video in the hero, three finished videos, filterable style library with lazy stills + live hover previews,
 // and the preview dialog (inspector, share links, PNG + MP4 export).
 // Security: all dynamic text goes through textContent / DOM APIs (never innerHTML).
 // Performance: at most one live card Stage + the hero Stage (paused while the dialog plays);
@@ -7,6 +7,10 @@
 import { Stage, Loop, encodePayload, decodePayload, resolvePayload, ASPECTS, isAspect, loadThree } from '../engine/core.js';
 import { initI18n, t, tn, applyI18n, setLang, getLang, onLangChange, LANGS } from './i18n.js';
 import { cliCommand, projectJson } from './recipes.js';
+import { Composer, validateProject, posterTime } from '../engine/compose.js';
+import { planRelease } from '../engine/release.js';
+import { scenesFromPlan } from '../engine/script.js';
+import { HERO_NOTES, SAMPLES, sampleSeconds } from './samples.js';
 import { track } from './events.js';
 import { PRESETS, presetSeconds } from './presets.js';
 import { sampleFields } from '../engine/provenance.js';
@@ -199,7 +203,8 @@ function applyFilters({ reorder = false } = {}) {
   const grid = $('grid');
   if (reorder || !S.sorted.length) { S.sorted = sortEntries(); grid.append(...S.sorted.map((e) => e.li).filter(Boolean)); }
   S.visible = [];
-  for (const e of S.sorted) { const ok = matches(e); if (e.li) e.li.hidden = !ok; if (ok) S.visible.push(e); }
+  const filtered = S.filter !== 'all' || S.tech !== 'all' || !!S.q; if (filtered || S.sort !== 'curated') S.open = true;
+  for (const e of S.sorted) { const ok = matches(e) && (S.open || S.featured.has(e.id)); if (e.li) e.li.hidden = !ok; if (ok) S.visible.push(e); }
   // faceted counts (respect search + tech, ignore the collection filter)
   const base = S.entries.filter((e) => matches(e, true));
   const counts = { all: base.length, featured: base.filter((e) => S.featured.has(e.id)).length };
@@ -207,15 +212,15 @@ function applyFilters({ reorder = false } = {}) {
   for (const b of document.querySelectorAll('.filter-btn')) {
     const n = counts[b.dataset.filter] ?? 0;
     b.querySelector('.f-count').textContent = String(n);
-    b.setAttribute('aria-pressed', String(b.dataset.filter === S.filter));
+    b.setAttribute('aria-pressed', String(b.dataset.filter === (S.open ? S.filter : 'featured')));
     b.classList.toggle('is-zero', n === 0);
   }
-  const filtered = S.filter !== 'all' || S.tech !== 'all' || !!S.q;
-  $('coll-title').textContent = S.collMeta.get(S.filter)?.title || t(S.filter === 'featured' ? 'filter.featured' : 'filter.all');
-  $('result-count').textContent = filtered
+  $('coll-title').textContent = S.collMeta.get(S.filter)?.title || t(S.filter === 'featured' || !S.open ? 'filter.featured' : 'filter.all');
+  $('result-count').textContent = filtered || !S.open
     ? t('results.of', { n: S.visible.length.toLocaleString(getLang()), total: S.entries.length.toLocaleString(getLang()) })
     : tn('results', S.visible.length);
   $('filters-reset').hidden = !filtered;
+  $('show-all').hidden = S.open || !S.ready; $('show-all-btn').textContent = t('lib.showAll', { n: S.entries.length });
   $('empty').hidden = S.visible.length > 0 || !S.ready;
   const blurb = $('coll-blurb'), meta = S.collMeta.get(S.filter);
   blurb.hidden = !meta?.blurb; blurb.textContent = meta?.blurb || '';
@@ -233,7 +238,7 @@ function buildFilters() {
   }));
   $('filters').addEventListener('click', (ev) => {
     const b = ev.target.closest('.filter-btn'); if (!b) return;
-    S.filter = b.dataset.filter; applyFilters();
+    S.filter = b.dataset.filter; S.open = true; applyFilters();
     if (matchMedia('(max-width: 900px)').matches) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: RM.matches ? 'auto' : 'smooth' });
   });
 }
@@ -451,137 +456,136 @@ function stopLive() {
 }
 
 // ---------------------------------------------------------------- hero
-const hero = { stage: null, loop: null, list: [], idx: 0, want: !RM.matches, visible: true, token: 0, lastT: 0, chain: null, loaded: false, props: false, sound: false, audio: null, audioTok: 0 };
-function pickFeatured() {
-  const flagged = S.entries.filter((e) => e.featured && !e.broken);
-  if (flagged.length >= 3) return flagged.slice(0, 8);
-  const out = [...flagged];
-  for (const c of S.collections) { const e = S.entries.find((x) => x.collection === c.id && !x.broken && !out.includes(x)); if (e) out.push(e); }
-  for (const e of S.entries) { if (out.length >= 6) break; if (!e.broken && !out.includes(e)) out.push(e); }
-  return out.slice(0, 6);
-}
-function heroShouldPlay() { return hero.want && hero.visible && !document.hidden && !M.open && hero.loaded; }
-function syncHero() {
-  if (!hero.loop) return;
-  if (heroShouldPlay()) {
-    hero.loop.play();
-    if (hero.sound && hero.audio && !hero.audio.playing) hero.audio.play(hero.loop.t);
-  } else { hero.loop.pause(); hero.audio?.stop(); }
-  const frame = $('hero-frame'), btn = $('hero-play');
-  frame.classList.toggle('is-paused', !hero.want); btn.classList.toggle('is-paused', !hero.want);
-  btn.setAttribute('aria-label', t(hero.want ? 'hero.pause' : 'hero.play'));
-  $('hero-sound').setAttribute('aria-pressed', String(hero.sound));
-  $('hero-sound').setAttribute('aria-label', t(hero.sound ? 'modal.soundOn' : 'modal.soundOff'));
-}
-async function prepareHeroAudio() {
-  const tok = ++hero.audioTok;
-  if (!hero.sound || !hero.audio) return;
-  const e = hero.list[hero.idx];
-  hero.audio.stop();
-  try { await hero.audio.prepare(soundtrackOpts(e, resolvePayload(e.s, {}))); } catch (err) { console.warn('[xplainvid] audio prepare failed', err); return; }
-  if (tok !== hero.audioTok || !hero.sound) return;
-  hero.audio.muted = false;
-  if (hero.loop.playing) hero.audio.play(hero.loop.t);
-}
-async function toggleHeroSound() {
-  if (hero.sound) { hero.sound = false; hero.audioTok++; hero.audio.stop(); hero.audio.muted = true; syncHero(); return; }
-  hero.audio ||= await openAudioPreview();
-  if (!hero.audio) return;
-  hero.sound = true; hero.want = true; // asking for sound is asking to play
-  syncHero();
-  await prepareHeroAudio();
-}
-function setHeroProps(on) {
-  hero.props = on; $('hero-props').hidden = !on;
-  $('hero-props-toggle').setAttribute('aria-expanded', String(on));
-}
-/** Fade whichever end of the style strip still has tabs scrolled out of view. */
-function syncTabFade() {
-  const s = $('hero-tabs'), max = s.scrollWidth - s.clientWidth;
-  s.classList.toggle('fade-start', s.scrollLeft > 4); s.classList.toggle('fade-end', s.scrollLeft < max - 4);
-}
-function heroProgress(tt) {
-  const e = hero.list[hero.idx]; if (!e) return;
-  const p = clamp(tt / hero.stage.duration, 0, 1);
-  $('hero-progress').style.transform = `scaleX(${p})`;
-  const bar = hero.tabs[hero.idx]?.querySelector('.tab-bar'); if (bar) bar.style.transform = `scaleX(${p})`;
-  if (tt + 0.5 < hero.lastT && hero.want) {
-    // Stay on this style while its props are open, so the JSON does not change under the reader.
-    if (hero.list.length > 1 && !hero.props) { hero.lastT = 0; heroSelect(hero.idx + 1); return; }
-    if (hero.sound && hero.loop.playing) hero.audio?.play(tt);
+/** A project playing on a canvas, with its own sound. Used by the hero and by the finished videos. */
+class Player {
+  constructor(canvas, { scale, onTick, onLoop }) {
+    this.canvas = canvas; this.comp = new Composer(canvas, { scale, maxAlive: 2 }); this.onLoop = onLoop; this.last = 0; this.tok = 0; this.audio = null; this.sound = false;
+    this.loop = new Loop(this.comp, { onTick: (tt) => { if (tt + 0.5 < this.last) { this.audio?.playing && this.audio.play(tt); this.onLoop?.(); } this.last = tt; onTick?.(tt); } });
   }
-  hero.lastT = tt;
+  /** Lay out a project and draw it at `at`. False when a newer call overtook this one. */
+  async load(project, at = 0) {
+    const tok = ++this.tok; this.pause(); this.last = 0;
+    await this.comp.load(project, { at }); await this.comp.ensure(at); if (tok !== this.tok) return false;
+    this.loop.seek(at); if (this.sound) this.preparing = this._prepare(); return true;
+  }
+  async _prepare() { const tok = this.tok; try { this.audio.muted = true; await this.audio.prepare(this.comp.soundtrackOptions()); } catch (err) { console.warn('[xplainvid] audio prepare failed', err); return; } if (tok === this.tok && this.sound) { this.audio.muted = false; if (this.loop.playing) this.audio.play(this.loop.t); } }
+  async setSound(on) {
+    if (on) { this.audio ||= await openAudioPreview(); if (!this.audio) return false; this.sound = true; if (this.comp.timeline.length) this.preparing = this._prepare(); } else { this.sound = false; if (this.audio) this.audio.muted = true; }
+    return true;
+  }
+  play() { this.loop.play(); if (this.sound && !this.audio.muted && !this.audio.playing) this.audio.play(this.loop.t); }
+  pause() { this.loop.pause(); this.audio?.stop(); }
+  seek(tt) { this.last = tt; this.loop.seek(tt); if (this.audio?.playing) this.audio.play(tt); }
+  dispose() { this.tok++; this.pause(); this.comp.dispose(); }
 }
-function heroSelect(i, { focus = false } = {}) {
-  const n = hero.list.length; if (!n) return;
-  hero.idx = ((i % n) + n) % n;
-  const e = hero.list[hero.idx];
-  hero.tabs.forEach((tab, k) => {
-    const on = k === hero.idx;
-    tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1;
-    if (!on) tab.querySelector('.tab-bar').style.transform = '';
-  });
-  if (focus) hero.tabs[hero.idx].focus();
-  const strip = $('hero-tabs'), cur = hero.tabs[hero.idx]; // horizontal-only scroll: never move the page
-  strip.scrollTo({ left: cur.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2, behavior: RM.matches ? 'auto' : 'smooth' });
-  $('hero-coll').textContent = e.collTitle; $('hero-name').textContent = e.title;
-  hero.canvasLabel = () => t('hero.stage', { title: e.title });
-  $('hero-canvas').setAttribute('aria-label', hero.canvasLabel());
-  $('hero-json').textContent = projectJson(e.s);
-  $('hero-json').parentElement.scrollTop = 0;
-  $('code-cli').textContent = cliCommand(e.id);
-  $('code-browser').textContent = `studio.html#style=${e.id}`;
-  $('launch-style').href = `studio.html#style=${e.id}`;
-  $('code-skill').textContent = `Read skill/xplainvid/SKILL.md, then make me a ${Math.round(e.duration)}-second explainer video about my product in the "${e.title}" style (${e.id}) and export it to MP4.`;
-  const frame = $('hero-frame');
-  frame.classList.add('is-loading');
-  const tok = ++hero.token;
-  hero.loaded = false; hero.loop?.pause(); hero.audio?.stop(); hero.audioTok++;
-  // Behind an open preview nobody sees the hero, and drawing a 3D style there can hold up the page for seconds: wait for the close.
-  serial(hero, () => (M.open ? null : safeLoad(hero.stage, e.s, {}, '16:9'))).then(() => {
-    if (tok !== hero.token) return;
-    if (M.open) { hero.later = true; return; }
-    frame.classList.remove('is-loading');
-    hero.loaded = true; hero.lastT = 0;
-    hero.loop.seek(hero.want ? 0 : e.poster);
-    syncHero(); prepareHeroAudio();
-  });
+const canvasScale = (canvas, W, max = 0.75) => Math.round(clamp(((canvas.getBoundingClientRect().width || 720) * Math.min(2, devicePixelRatio || 1)) / W, 0.3, max) * 20) / 20;
+
+const hero = { player: null, project: null, scene: -1, want: !RM.matches, visible: true, loaded: false, json: false, tabs: [] };
+function syncHero() {
+  if (!hero.player) return;
+  if (hero.want && hero.visible && !document.hidden && !M.open && hero.loaded && !show.id) hero.player.play(); else hero.player.pause();
+  $('hero-frame').classList.toggle('is-paused', !hero.want); $('hero-play').classList.toggle('is-paused', !hero.want);
+  $('hero-play').setAttribute('aria-label', t(hero.want ? 'hero.pause' : 'hero.play'));
+  $('hero-sound').setAttribute('aria-pressed', String(hero.player.sound));
+  $('hero-sound').setAttribute('aria-label', t(hero.player.sound ? 'modal.soundOn' : 'modal.soundOff'));
+}
+function heroTick(tt) {
+  const { comp } = hero.player, { index, local } = comp.sceneAt(tt);
+  $('hero-progress').style.transform = `scaleX(${clamp(tt / comp.duration, 0, 1)})`;
+  if (index !== hero.scene) {
+    hero.scene = index;
+    hero.tabs.forEach((b, i) => { b.setAttribute('aria-selected', String(i === index)); b.tabIndex = i === index ? 0 : -1; if (i !== index) b.querySelector('.tab-bar').style.transform = ''; });
+    const strip = $('hero-tabs'), cur = hero.tabs[index]; // horizontal-only scroll: never move the page
+    if (cur) strip.scrollTo({ left: cur.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2, behavior: RM.matches ? 'auto' : 'smooth' });
+    $('hero-coll').textContent = index >= 0 ? comp.timeline[index].style.title : '';
+  }
+  const bar = hero.tabs[index]?.querySelector('.tab-bar'); if (bar) bar.style.transform = `scaleX(${clamp(local / comp.timeline[index].duration, 0, 1)})`;
+}
+async function heroGo(index, focus = false) {
+  const n = hero.tabs.length, i = ((index % n) + n) % n, at = posterTime(hero.project, i), from = hero.player.comp.timeline[i].start;
+  await hero.player.comp.ensure(hero.want ? from + 0.7 : at); hero.player.seek(hero.want ? from + (i ? 0.7 : 0) : at); if (focus) hero.tabs[i].focus();
+}
+/** Read the box, say what was found, and show it. */
+async function readNotes() {
+  const text = $('hero-notes').value, own = text.trim() !== HERO_NOTES.trim(), { release, plan } = planRelease(text);
+  $('hero-tag').hidden = own; $('hero-clear').hidden = !text;
+  if (!plan.length) { $('hero-status').textContent = t(text.trim() ? 'hero.nothing' : 'hero.empty'); hero.loaded = false; syncHero(); return; }
+  const title = [release.name, release.version].filter(Boolean).join(' ') || t('hero.untitled');
+  hero.project = validateProject({ version: 1, title, scenes: scenesFromPlan(plan) }).project;
+  const secs = Math.round(hero.project.scenes.reduce((a, x) => a + x.duration, 0));
+  hero.say = () => t('hero.found', { changes: release.changes.length, scenes: plan.length, s: secs }); $('hero-status').textContent = hero.say();
+  $('hero-name').textContent = title; $('hero-json').textContent = JSON.stringify(hero.project, null, 2); $('hero-json').parentElement.scrollTop = 0;
+  $('hero-canvas').setAttribute('aria-label', t('hero.stage', { title }));
+  hero.scene = -1; hero.loaded = false;
+  hero.tabs = plan.map((l, i) => el('button', { type: 'button', role: 'tab', class: 'hero-tab', id: `htab-${i}`, 'aria-controls': 'hero-frame', 'aria-selected': 'false', tabindex: '-1' },
+    el('span', { class: 'tab-name', text: l.text.replace(/\s+/g, ' ').slice(0, 60) }), el('span', { class: 'tab-bar', 'aria-hidden': 'true' })));
+  $('hero-tabs').replaceChildren(...hero.tabs);
+  // Behind an open preview nobody sees the hero, and drawing it there holds up the page: wait for the close.
+  await null; if (M.open) { hero.later = true; return; }
+  try { if (!(await hero.player.load(hero.project, hero.want ? 0 : posterTime(hero.project)))) return; } catch (err) { console.warn('[xplainvid] hero preview failed', err); return; }
+  hero.loaded = true; $('hero-frame').classList.add('is-ready'); syncHero();
 }
 function buildHero() {
-  hero.list = pickFeatured();
-  const canvas = $('hero-canvas');
-  if (!hero.list.length) { $('hero-frame').classList.add('is-loading'); return; }
-  const w = canvas.getBoundingClientRect().width || 720;
-  const scale = Math.round(clamp((w * Math.min(2, devicePixelRatio || 1)) / 1920, 0.36, 0.75) * 20) / 20;
-  hero.stage = new Stage(canvas, { aspect: '16:9', scale });
-  hero.loop = new Loop(hero.stage, { onTick: heroProgress });
-  const tabs = $('hero-tabs');
-  hero.tabs = hero.list.map((e, i) => {
-    const dots = el('span', { class: 'tab-dots', 'aria-hidden': 'true' }, e.palette.slice(0, 4).map((c) => { const d = el('i'); d.style.background = c; return d; }));
-    return el('button', { type: 'button', role: 'tab', class: 'hero-tab', id: `htab-${i}`, 'aria-controls': 'hero-frame', 'aria-selected': 'false', tabindex: '-1' },
-      dots, el('span', { class: 'tab-name', text: e.title }), el('span', { class: 'tab-bar', 'aria-hidden': 'true' }));
+  const canvas = $('hero-canvas'), box = $('hero-notes'), tabs = $('hero-tabs'), later = debounce(readNotes, 450);
+  hero.player = new Player(canvas, { scale: canvasScale(canvas, 1920), onTick: heroTick });
+  box.value ||= HERO_NOTES; // a browser may have kept what was typed before a reload
+  box.addEventListener('input', later);
+  box.addEventListener('focus', () => { if (box.value.trim() === HERO_NOTES.trim()) box.select(); });
+  $('hero-clear').addEventListener('click', () => { box.value = ''; later.cancel(); readNotes(); box.focus(); });
+  $('hero-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    try { sessionStorage.setItem('xv.notes', box.value); } catch { /* Studio then opens with an empty box */ }
+    track('notes_opened', { own: box.value.trim() !== HERO_NOTES.trim() }); location.href = 'studio.html#release';
   });
-  tabs.replaceChildren(...hero.tabs);
-  tabs.addEventListener('click', (ev) => { const b = ev.target.closest('.hero-tab'); if (b) heroSelect(hero.tabs.indexOf(b)); });
+  tabs.addEventListener('click', (ev) => { const b = ev.target.closest('.hero-tab'); if (b) heroGo(hero.tabs.indexOf(b)); });
   tabs.addEventListener('keydown', (ev) => {
-    const k = ev.key; let to = null;
-    if (k === 'ArrowRight') to = hero.idx + 1; else if (k === 'ArrowLeft') to = hero.idx - 1;
-    else if (k === 'Home') to = 0; else if (k === 'End') to = hero.list.length - 1;
-    if (to === null) return; ev.preventDefault(); heroSelect(to, { focus: true });
+    const to = { ArrowRight: hero.scene + 1, ArrowLeft: hero.scene - 1, Home: 0, End: hero.tabs.length - 1 }[ev.key];
+    if (to === undefined) return; ev.preventDefault(); heroGo(to, true);
   });
   $('hero-frame').setAttribute('role', 'tabpanel');
-  $('hero-play').addEventListener('click', () => { hero.want = !hero.want; if (hero.want && hero.loaded && hero.loop.t >= hero.stage.duration - 0.05) hero.loop.seek(0); syncHero(); });
-  $('hero-sound').addEventListener('click', toggleHeroSound);
-  $('hero-props-toggle').addEventListener('click', () => setHeroProps(!hero.props));
-  $('hero-copy-json').addEventListener('click', () => copyJson(hero.list[hero.idx]));
-  $('hero-frame').addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && hero.props) { setHeroProps(false); $('hero-props-toggle').focus(); } });
-  tabs.addEventListener('scroll', syncTabFade, { passive: true });
-  new ResizeObserver(syncTabFade).observe(tabs);
-  $('hero-open').addEventListener('click', (ev) => openFromUser(hero.list[hero.idx], ev.currentTarget));
-  bound.add([canvas, 'aria-label', () => hero.canvasLabel?.() || '']);
+  $('hero-play').addEventListener('click', () => { hero.want = !hero.want; syncHero(); });
+  $('hero-sound').addEventListener('click', async () => { const on = !hero.player.sound; if (on) hero.want = true; await hero.player.setSound(on); syncHero(); });
+  const setJson = (on) => { hero.json = on; $('hero-props').hidden = !on; $('hero-props-toggle').setAttribute('aria-expanded', String(on)); };
+  $('hero-props-toggle').addEventListener('click', () => setJson(!hero.json));
+  $('hero-copy-json').addEventListener('click', () => copyAction($('hero-json').textContent, 'toast.json'));
+  $('hero-frame').addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && hero.json) { setJson(false); $('hero-props-toggle').focus(); } });
   new IntersectionObserver(([it]) => { hero.visible = it.isIntersecting; syncHero(); }, { threshold: 0.15 }).observe($('hero-frame'));
-  document.addEventListener('visibilitychange', syncHero);
-  heroSelect(0);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopShow(); syncHero(); });
+  onLangChange(() => { if (hero.say && hero.loaded) $('hero-status').textContent = hero.say(); });
+  return readNotes();
+}
+
+// ---------------------------------------------------------------- finished videos: one plays at a time, with sound
+const show = { id: '', player: null };
+function stopShow() {
+  if (!show.id) return; const li = document.querySelector(`.show[data-id="${show.id}"]`);
+  show.player?.dispose(); show.player?.audio?.stop(); show.player = null; show.id = ''; li.classList.remove('is-live', 'is-busy'); li.querySelector('canvas').remove(); syncShow(li); syncHero();
+}
+function syncShow(li) { const on = show.id === li.dataset.id, b = li.querySelector('.show-play'); b.classList.toggle('is-paused', !on); b.querySelector('span').textContent = t(on ? 'show.stop' : 'show.play'); b.setAttribute('aria-pressed', String(on)); }
+async function playShow(sample, li) {
+  const was = show.id; stopShow(); if (was === sample.id) return;
+  show.id = sample.id; hero.player?.pause(); stopLive(); syncShow(li); li.classList.add('is-busy');
+  const [W, H] = ASPECTS[sample.project.aspect], canvas = el('canvas', { width: W / 4, height: H / 4, role: 'img', 'aria-label': t('hero.stage', { title: sample.project.title }) });
+  li.querySelector('.show-media').append(canvas);
+  const player = show.player = new Player(canvas, { scale: canvasScale(canvas, W), onLoop: () => stopShow() });
+  try {
+    await player.setSound(true); if (show.player !== player || !(await player.load(sample.project))) return; // sound opens inside the click, or the browser will not allow it
+    await player.preparing; if (show.player !== player) return;
+    li.classList.remove('is-busy'); li.classList.add('is-live'); player.play(); track('sample_played', { sample: sample.id });
+  } catch (err) { console.warn('[xplainvid] sample failed', err); if (show.player === player) stopShow(); }
+}
+function buildShows() {
+  $('show-list').replaceChildren(...SAMPLES.map((x) => {
+    const { project: p } = x, [W, H] = ASPECTS[p.aspect];
+    const play = el('button', { type: 'button', class: 'btn btn-sm show-play is-paused', 'aria-pressed': 'false' }, icon('pause', 'i-when-playing'), icon('play', 'i-when-paused'), el('span', { text: t('show.play') }));
+    const li = el('li', { class: 'show', 'data-id': x.id },
+      el('div', { class: 'show-media' }, el('img', { src: `posters/sample-${x.id}.webp`, alt: '', width: String(W / 3), height: String(H / 3), loading: 'lazy' })),
+      el('div', { class: 'show-text' }, el('h3', { text: p.title }), bindText(el('p'), () => t('job.meta', { n: p.scenes.length, s: Math.round(sampleSeconds(x)), aspect: p.aspect }))),
+      el('div', { class: 'show-actions' }, play, bindText(el('a', { class: 'btn btn-sm', href: `studio.html#project=${encodePayload(p)}`, onclick: () => track('sample_opened', { sample: x.id }) }), () => t('show.remix'))));
+    li.style.setProperty('--ratio', String(W / H)); play.addEventListener('click', () => playShow(x, li)); bound.add([play.querySelector('span'), 'text', () => t(show.id === x.id ? 'show.stop' : 'show.play')]);
+    return li;
+  }));
+  new IntersectionObserver(([it]) => { if (!it.isIntersecting) stopShow(); }).observe($('show-list'));
 }
 
 // ---------------------------------------------------------------- install box
@@ -610,7 +614,7 @@ function initInstall() {
     b.addEventListener('click', async () => {
       const ok = await copyText($(b.dataset.copy).textContent);
       if (!ok) { toast(t('copyFailed'), { error: true }); return; }
-      if (b.dataset.copy === 'code-cli') track('cli_copied', { style: hero.list[hero.idx]?.id });
+      if (b.dataset.copy === 'code-cli') track('cli_copied', { style: 'release' });
       b.classList.add('is-done'); label.textContent = t('copied');
       clearTimeout(timer);
       timer = setTimeout(() => { b.classList.remove('is-done'); label.textContent = t('copy'); }, 1600);
@@ -679,7 +683,7 @@ function closeModal() {
   if (back) back.focus({ preventScroll: false });
   M.trigger = null;
   serial(M, () => M.stage.dispose());
-  if (hero.later) { hero.later = false; heroSelect(hero.idx); }
+  if (hero.later) { hero.later = false; readNotes(); }
   syncHero();
 }
 function step(dir) {
@@ -1065,16 +1069,12 @@ function initChrome() {
   const header = $('site-header');
   const onScroll = () => header.classList.toggle('is-scrolled', scrollY > 4);
   addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  $('show-all-btn').addEventListener('click', () => { const first = S.sorted.find((e) => !S.featured.has(e.id)); S.open = true; applyFilters(); first?.li?.querySelector('button, a')?.focus({ preventScroll: true }); });
   $('surprise').addEventListener('click', (ev) => {
-    const pool = (S.visible.length ? S.visible : S.entries).filter((e) => !e.broken);
+    const pool = (S.open && S.visible.length ? S.visible : S.entries).filter((e) => !e.broken);
     if (pool.length) openFromUser(pool[Math.floor(Math.random() * pool.length)], ev.currentTarget);
   });
 }
-function renderStats() {
-  $('stat-styles').textContent = t('stat.styles', { n: S.entries.length.toLocaleString(getLang()) });
-  $('stat-collections').textContent = t('stat.collections', { n: S.collections.length });
-}
-
 function buildJobs() {
   $('job-list').replaceChildren(...PRESETS.map((p) => el('li', {}, el('a', { class: 'job', href: `studio.html#project=${encodePayload(p.project)}`, onclick: () => track('preset_opened', { preset: p.id }) },
     el('img', { src: `posters/${p.project.scenes[0].style}-16x9.webp`, alt: '', width: '480', height: '270', loading: 'lazy' }),
@@ -1089,7 +1089,7 @@ async function main() {
   if (matchMedia('(hover: none)').matches) $('lib-sub').dataset.i18n = 'lib.subTouch';
   applyI18n(document);
   initTheme(); initLangPicker(); initChrome(); initInstall(); initToolbar(); initModal(); buildJobs();
-  onLangChange(() => { refreshBound(); renderStats(); applyFilters(); syncHero(); });
+  onLangChange(() => { refreshBound(); applyFilters(); syncHero(); });
   $('result-count').textContent = t('loading');
 
   let reg;
@@ -1105,10 +1105,9 @@ async function main() {
   S.entries = normalize(reg.styles, S.collections);
   S.byId = new Map(S.entries.map((e) => [e.id, e]));
   const flagged = S.entries.filter((e) => e.featured);
-  renderStats();
-  buildFilters();
-  buildHero();
-  S.featured = new Set((flagged.length ? flagged : hero.list).map((e) => e.id));
+  buildFilters(); buildShows();
+  buildHero().catch((err) => console.warn('[xplainvid] hero failed', err));
+  S.featured = new Set((flagged.length ? flagged : S.entries).slice(0, 8).map((e) => e.id));
   buildGrid();
   S.ready = true;
   applyFilters({ reorder: true });
