@@ -932,10 +932,10 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
       assert.equal(sampleReport(await project()).length, 1);
       await page.click('#btn-export'); assert.equal(await page.locator('#preflight').isVisible(), true);
       assert.equal(await page.locator('#exp-go').innerText(), 'Export with sample content');
-      await page.locator('#preflight .link-btn').first().click(); await page.waitForTimeout(150);
+      await page.locator('#preflight .link-btn').first().click();
       assert.equal(await page.locator('#dlg-export').evaluate((d) => d.open), false);
       const first = sampleReport(await project())[0].fields;
-      assert.equal(await page.evaluate(() => document.activeElement.closest('[data-field]')?.dataset.field), first[0].key, 'Fix puts the cursor in the field');
+      await page.waitForFunction((key) => document.activeElement.closest('[data-field]')?.dataset.field === key, first[0].key, { timeout: 15000 }); // Fix puts the cursor in the field, on the next frame
       await page.keyboard.type('Mine'); await page.locator('[data-field][data-state="sample"] .link-btn').first().click();
       assert.equal(sampleReport(await project())[0]?.fields.length ?? 0, first.length - 2, 'one edited, one kept');
       // a reply that vouches for its own demo copy is still flagged
@@ -952,6 +952,8 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
       await page.click('#act-export');
       assert.equal(await page.locator('#pv-export-anyway').isVisible(), true); assert.match(await page.locator('#pv-export-label').innerText(), /^\d+ fields/);
       await page.click('#pv-export-cancel'); assert.equal(await page.locator('#pv-export').isVisible(), false);
+      assert.equal(await page.evaluate(() => document.querySelector('#hero-frame').classList.contains('is-loading')), true, 'the hero is not drawn behind the open preview');
+      await page.click('#pv-close'); await page.waitForFunction(() => !document.querySelector('#hero-frame').classList.contains('is-loading'), null, { timeout: 25000 }); // it appears once the preview closes
     });
     assert.deepEqual(errs, []);
   });
