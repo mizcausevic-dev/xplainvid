@@ -45,6 +45,9 @@ jobs:
       - name: Gallery posters are up to date
         run: node tools/posters.mjs --check
 
+      - name: Captions never cover a scene's own text (all styles, all shapes)
+        run: node tools/caption-zones.mjs --check
+
       - name: Style QA (all styles, contact sheets)
         run: node tools/check-style.mjs --all --frames 4
 

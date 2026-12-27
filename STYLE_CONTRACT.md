@@ -46,7 +46,10 @@ max-length strings, long single words, lists of 1..max items, numbers at min and
 
 - Logical canvas is **1920x1080** (16:9) or **1080x1920** (9:16), or **1080x1080** (1:1, always offered: square is NOT portrait, give it its own layout). Always draw in logical units;
   the engine scales. Design a real layout for portrait (stack vertically, bigger type), not a squished landscape.
-- `safe` = `{x, y, w, h}`: keep key text inside it (portrait reserves space for platform UI at the bottom).
+- `safe` = `{x, y, w, h}`: keep key text inside it (portrait reserves space for platform UI at the bottom). Its height can be
+  smaller when a caption needs room, so lay out from `safe`, not from `H`. After changing where text goes, run
+  `node tools/caption-zones.mjs`. A style that looks wrong in the smaller `safe` sets `captionBand: false`.
+  Set `g.decorText = true` while drawing glyphs that are only texture; captions may cover those.
 - `p` = resolved payload (defaults merged with user input).
 - Build geometry, caches, offscreen canvases here. Setup runs again whenever payload or aspect changes.
 

@@ -7,6 +7,7 @@ export default {
   title: 'Agent Swarm',
   tagline: 'An orchestrator dispatches work to a team of agents, tracks every status chip, and pulls the results back together.',
   tech: '2d',
+  captionBand: false, // too dense to squeeze: a caption moves the whole picture up instead
   duration: 14,
   mood: 'pulse',
   featured: true,

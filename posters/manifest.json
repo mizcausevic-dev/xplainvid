@@ -2,246 +2,246 @@
   "version": 1,
   "styles": {
     "laptop-reveal": {
-      "hash": "7e719bd47e9d11c3",
+      "hash": "9802658e6c7f2bbe",
       "t": 8.4,
       "title": "Studio Laptop Reveal"
     },
     "phone-orbit": {
-      "hash": "9e39a9956eb714d0",
+      "hash": "b368aad0b3d20b07",
       "t": 12.6,
       "title": "Floating Phone Orbit"
     },
     "glass-panels": {
-      "hash": "c753d9bf6db5d59b",
+      "hash": "7cbf360b5e967d63",
       "t": 12.8,
       "title": "Frosted Glass Panels"
     },
     "bento-keynote": {
-      "hash": "9d61482dc32dd594",
+      "hash": "ff1e1ed41ebe1a3f",
       "t": 12.2,
       "title": "Bento Keynote"
     },
     "launch-countdown": {
-      "hash": "b8481dbf13f9748f",
+      "hash": "9528dd390737a873",
       "t": 9.6,
       "title": "Launch Countdown"
     },
     "milestone-counter": {
-      "hash": "efdf9c8a4859b30d",
+      "hash": "0b962bdbfcad931a",
       "t": 12.6,
       "title": "Milestone Counter"
     },
     "kinetic-stomp": {
-      "hash": "f2ad1223baeebadd",
+      "hash": "ee9955985ed28cf4",
       "t": 10.2,
       "title": "Kinetic Stomp"
     },
     "top-five": {
-      "hash": "79ac8577d57075de",
+      "hash": "e06238094e3ce3f0",
       "t": 13.2,
       "title": "Top Five Countdown"
     },
     "quiz-clock": {
-      "hash": "f95e36a5a69dca1f",
+      "hash": "3df687e233320244",
       "t": 11,
       "title": "Quiz Clock"
     },
     "receipt-reveal": {
-      "hash": "6353a200888e44e8",
+      "hash": "11720d160811015d",
       "t": 11.2,
       "title": "Receipt Reveal"
     },
     "streak-tracker": {
-      "hash": "92cb1abe4f8e57bf",
+      "hash": "46ca83391477f598",
       "t": 11,
       "title": "Streak Tracker"
     },
     "hot-take-cards": {
-      "hash": "01e5f5ab3274dfd6",
+      "hash": "756f0b10c7ea7306",
       "t": 12,
       "title": "Hot Take Cards"
     },
     "terminal-launch": {
-      "hash": "fed26f98ace3653a",
+      "hash": "9403bd76d3a38232",
       "t": 7.199999999999999,
       "title": "Terminal Launch"
     },
     "code-diff": {
-      "hash": "3708ec6bd46e8c4c",
+      "hash": "36eb3e7991a2e3c5",
       "t": 8.9,
       "title": "Code Diff Cinema"
     },
     "agent-swarm": {
-      "hash": "f1833a212bd6f699",
+      "hash": "ece7f55dd940036a",
       "t": 11.8,
       "title": "Agent Swarm"
     },
     "transformer-flow": {
-      "hash": "8cbe9321a4f04b67",
+      "hash": "303f37eb1b1522e5",
       "t": 14.6,
       "title": "Transformer Flow"
     },
     "iso-architecture": {
-      "hash": "36f55e356298e9fe",
+      "hash": "943f15d6252d703a",
       "t": 12.4,
       "title": "Isometric Architecture"
     },
     "cost-showdown": {
-      "hash": "f6d42858ef3b8431",
+      "hash": "9c5e3ca42ee1c03d",
       "t": 10.6,
       "title": "Cost Showdown"
     },
     "evidence-board": {
-      "hash": "ff8064f1ae11359a",
+      "hash": "2315f10eff99b037",
       "t": 13.2,
       "title": "Evidence Board"
     },
     "redacted-dossier": {
-      "hash": "66df4335f1aeed1f",
+      "hash": "2e8f7d55697318b1",
       "t": 12.2,
       "title": "Redacted Dossier"
     },
     "flight-recorder": {
-      "hash": "6ea6190ca3b18f6f",
+      "hash": "e910a8ca34fec394",
       "t": 12.6,
       "title": "Flight Recorder"
     },
     "forensic-diorama": {
-      "hash": "9af4ee17c50b5385",
+      "hash": "53dfb665632e68c6",
       "t": 13.2,
       "title": "Forensic Diorama"
     },
     "pyramid-collapse": {
-      "hash": "81c476e4f885ae20",
+      "hash": "248869e571190f97",
       "t": 13,
       "title": "Pyramid Collapse"
     },
     "split-timeline": {
-      "hash": "9e89e88e0b60d668",
+      "hash": "07f15e7282ad81f4",
       "t": 13,
       "title": "Split Timeline"
     },
     "halftone-map": {
-      "hash": "07e957753bcb03ce",
+      "hash": "1e29325a7c4f27a7",
       "t": 11.5,
       "title": "Halftone News Map"
     },
     "globe-arcs": {
-      "hash": "ee0231164d0562a5",
+      "hash": "167319a29b80d26d",
       "t": 11,
       "title": "Globe Arcs"
     },
     "bar-race": {
-      "hash": "6cd6af60369bc285",
+      "hash": "f86dcf048b5d54b9",
       "t": 13.5,
       "title": "Bar Chart Race"
     },
     "compound-curve": {
-      "hash": "fe5823766b5cb7c8",
+      "hash": "1ca25028893751a2",
       "t": 12.5,
       "title": "Compound Curve"
     },
     "territory-timelapse": {
-      "hash": "9cea644b99816c6c",
+      "hash": "6c5ea9bc685a4276",
       "t": 14.5,
       "title": "Territory Timelapse"
     },
     "strait-chokepoint": {
-      "hash": "f85530b0e4bb7d73",
+      "hash": "a861c10a82151116",
       "t": 13.2,
       "title": "Strait Chokepoint"
     },
     "flat-cosmos": {
-      "hash": "11631ef7d6a1aebb",
+      "hash": "643e4a2c12826076",
       "t": 10.6,
       "title": "Flat Vector Cosmos"
     },
     "black-hole": {
-      "hash": "750456dc72853a12",
+      "hash": "45cfb65e91910f04",
       "t": 12.6,
       "title": "Black Hole Lensing"
     },
     "cell-voyage": {
-      "hash": "a984ec8401da8f83",
+      "hash": "a120431b73798212",
       "t": 12,
       "title": "Cell Voyage"
     },
     "scale-tower": {
-      "hash": "bdb1f755315dd552",
+      "hash": "4798b75fee8217cc",
       "t": 13,
       "title": "Scale Tower"
     },
     "exploded-engine": {
-      "hash": "e563156a9eb61324",
+      "hash": "6814fa2e8647e9ba",
       "t": 6.5,
       "title": "Exploded Machine"
     },
     "domino-scale": {
-      "hash": "7846a9786cd75468",
+      "hash": "390479dbbc48b783",
       "t": 13.2,
       "title": "Domino Scale"
     },
     "stick-logic": {
-      "hash": "f675b49dcf2db010",
+      "hash": "983be06225bfd3dc",
       "t": 12.6,
       "title": "Stick Logic"
     },
     "whiteboard-sketch": {
-      "hash": "d5020c72becc8826",
+      "hash": "67203c734cfdd9b3",
       "t": 13,
       "title": "Whiteboard Sketch"
     },
     "pareto-lever": {
-      "hash": "8f841f05fa33b344",
+      "hash": "281af53d4fcb7923",
       "t": 11.2,
       "title": "Pareto Lever"
     },
     "dark-math": {
-      "hash": "b6f2e58785c51cf6",
+      "hash": "92965a94bf078a44",
       "t": 12.8,
       "title": "Dark Math Canvas"
     },
     "ink-essay": {
-      "hash": "4d6e1a70827c02e4",
+      "hash": "73589e08692a075b",
       "t": 12.8,
       "title": "Ink Essay"
     },
     "paper-collage": {
-      "hash": "c83eba8986211c14",
+      "hash": "dd50f43291669d9c",
       "t": 11,
       "title": "Paper Collage"
     },
     "swiss-grid": {
-      "hash": "968bc3abf1e8ee50",
+      "hash": "3b8c84097075c7bf",
       "t": 11.2,
       "title": "Swiss Grid"
     },
     "neon-glitch": {
-      "hash": "5b9ca6b8973200ad",
+      "hash": "3fac6430a650a81f",
       "t": 9.4,
       "title": "Neon Glitch"
     },
     "liquid-glass": {
-      "hash": "f6ba1a00dfd3a5d6",
+      "hash": "54ac6162b92cacd6",
       "t": 11.2,
       "title": "Liquid Glass"
     },
     "fluid-shader": {
-      "hash": "745186bb0e7ce12f",
+      "hash": "281d5f54c2b2971d",
       "t": 9.2,
       "title": "Fluid Shader"
     },
     "paper-parallax": {
-      "hash": "e10e296e42db324a",
+      "hash": "9410a6c5ccb36fc4",
       "t": 11.2,
       "title": "Paper Parallax"
     },
     "telestrator": {
-      "hash": "4591fb4f59a7db2a",
+      "hash": "75db05cfb9dc1ebf",
       "t": 11.3,
       "title": "Sports Telestrator"
     }
   },
   "count": 48,
-  "cover": "2b865b8c6bfaa748"
+  "cover": "6739acd3f81d3646"
 }

@@ -166,7 +166,7 @@ function printList(STYLES, { json, collection }) {
 
 // ------------------------------------------------------------------ project
 function buildProject(o, R) {
-  const warnings = [];
+  const warnings = [], notes = []; // notes explain a choice; only warnings fail --strict
   let project;
   if (o.project) {
     if (o.style || o.payload || o['payload-file']) throw new CliError('Use either --project or --style/--payload, not both.');
@@ -208,8 +208,9 @@ function buildProject(o, R) {
   const v = R.validateProject(project);
   warnings.push(...v.errors);
   for (const r of R.sampleReport(v.project)) warnings.push(`Scene ${r.index + 1} (${r.style}) still shows sample content: ${r.fields.map((f) => (f.key === R.CAPTION_KEY ? 'caption' : f.key)).join(', ')}. Set each field, or use "" to leave it blank.`);
+  if (v.project.captions.enabled && v.project.captions.repeats !== 'show') v.project.scenes.forEach((s, i) => { if (s.caption && R.repeatsScreen(R.getStyle(s.style), s.payload, s.caption)) notes.push(`Scene ${i + 1}: the caption repeats words the scene already shows, so it is not drawn. Set captions.repeats to "show" in the project to draw it.`); });
   if (!v.project.scenes.length) throw new CliError(`The project has no renderable scenes.${v.errors.length ? '\n  - ' + v.errors.join('\n  - ') : ''}`);
-  return { project: v.project, warnings };
+  return { project: v.project, warnings, notes };
 }
 
 // ------------------------------------------------------------------ main
@@ -232,8 +233,9 @@ async function main() {
     return EXIT.OK;
   }
 
-  const { project, warnings } = buildProject(o, R);
+  const { project, warnings, notes } = buildProject(o, R);
   for (const w of warnings) log(`warning: ${w}`);
+  for (const n of notes) log(`note: ${n}`);
   if (o.strict && warnings.length) throw new CliError(`--strict: ${warnings.length} warning(s) above.`);
 
   const scale = numOpt(o, 'scale', { min: 0.1, max: 2, def: 1 });

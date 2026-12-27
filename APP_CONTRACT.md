@@ -35,8 +35,16 @@ A project is plain JSON (also the CLI input and the share-link payload):
   "scenes": [ { "style": "terminal-launch", "payload": { "title": "..." }, "duration": 12, "transition": "fade",
                 "caption": "Narration line shown as subtitles for this scene" } ],
   "audio": { "mood": "auto" | "<mood>", "music": 0.7, "sfx": 0.9 },
-  "captions": { "enabled": true, "style": "bold" | "minimal" | "karaoke", "position": "bottom" | "middle" } }
+  "captions": { "enabled": true, "style": "bold" | "minimal" | "karaoke", "position": "bottom" | "middle",
+                "repeats": "hide" | "show" } }
 ```
+Captions (`engine/captions.js`):
+- With `repeats: "hide"` (default), a caption whose meaningful words are all on screen already is not drawn. It stays in the project and the `.srt` file.
+- At the bottom, a caption never covers the scene's own words. `styles/caption-zones.js` (generated) holds the room each style leaves in each shape. With too little room, the style gets a smaller `ctx.safe`, then the picture moves up and shrinks. `"middle"` gives no such promise.
+- `node tools/caption-zones.mjs` measures again after a layout change; `--check` draws every style in every shape and fails on any overlap.
+
+Pace: `scenePace(style, seconds)` never plays a style faster than 1.5x (`MAX_SPEED`). A scene too short for that ends on the finished picture and skips the start. `minSceneSeconds(style)` is the shortest length that shows everything.
+
 Transitions: `cut fade slide wipe zoom whip`. Transition overlap 0.6 s at the start of the incoming scene.
 ```js
 export function validateProject(json) // -> { ok, project (sanitized, defaults applied), errors: [] }

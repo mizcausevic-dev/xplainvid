@@ -64,6 +64,7 @@ export default {
   title: 'Top Five Countdown',
   tagline: 'A ranked countdown: flip-in hero cards with drawn icons dock into a leaderboard, then a gold #1 reveal.',
   tech: '2d',
+  captionBand: false, // too dense to squeeze: a caption moves the whole picture up instead
   duration: 14,
   mood: 'playful',
   poster: 13.2,

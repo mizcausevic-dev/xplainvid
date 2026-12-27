@@ -8,11 +8,16 @@ import lib from './lib.js';
 import { STYLE_MAP } from '../styles/index.js';
 import { MOODS } from './audio.js';
 import { cleanOrigin } from './provenance.js';
+import { CAPTION_LOOK, captionPlan, repeatsScreen } from './captions.js';
 
 export const TRANSITIONS = ['cut', 'fade', 'slide', 'wipe', 'zoom', 'whip'];
 export const TRANSITION_TIME = 0.6;
 export const CAPTION_STYLES = ['bold', 'minimal', 'karaoke'];
 export const CAPTION_POSITIONS = ['bottom', 'middle'];
+export { repeatsScreen };
+export const CAPTION_REPEATS = ['hide', 'show'];
+/** A scene never plays its style faster than this. */
+export const MAX_SPEED = 1.5;
 export const FPS_OPTIONS = [24, 25, 30, 60];
 export const LIMITS = { scenes: 30, minDur: 2, maxDur: 30, caption: 400, title: 80 };
 
@@ -34,7 +39,7 @@ const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; 
 
 /** A fresh, empty project with all defaults applied. */
 export function emptyProject() {
-  return { version: 1, title: 'Untitled video', aspect: '16:9', fps: 30, scenes: [], audio: { mood: 'auto', music: 0.7, sfx: 0.9, voice: 1 }, captions: { enabled: true, style: 'bold', position: 'bottom' } };
+  return { version: 1, title: 'Untitled video', aspect: '16:9', fps: 30, scenes: [], audio: { mood: 'auto', music: 0.7, sfx: 0.9, voice: 1 }, captions: { enabled: true, style: 'bold', position: 'bottom', repeats: 'hide' } };
 }
 
 /** Make a scene for a style with sensible defaults (payload resolved from the style's defaults). */
@@ -92,6 +97,7 @@ export function validateProject(json) {
     p.captions.enabled = c.enabled === undefined ? true : !!c.enabled;
     if (CAPTION_STYLES.includes(c.style)) p.captions.style = c.style;
     if (CAPTION_POSITIONS.includes(c.position)) p.captions.position = c.position;
+    if (CAPTION_REPEATS.includes(c.repeats)) p.captions.repeats = c.repeats;
   }
   return { ok: errors.length === 0, project: p, errors };
 }
@@ -105,6 +111,18 @@ export function autoMood(project) {
 }
 export const resolveMood = (project) => (project.audio?.mood && project.audio.mood !== 'auto' ? project.audio.mood : autoMood(project));
 
+/**
+ * How a scene's length maps onto its style's own time: { speed, from }. Short scenes play up to MAX_SPEED. When that is
+ * still too slow to finish, the closing hold goes first, then the opening, so the finished picture is always reached.
+ */
+export function scenePace(style, duration) {
+  const len = style.duration || 10, speed = clamp(len / duration, 1, MAX_SPEED);
+  const done = Math.min(len, (style.poster ?? len * 0.6) + 0.8);
+  return { speed, from: Math.max(0, Math.min(done, len) - speed * duration) };
+}
+/** The shortest scene that still shows a style from its first frame to its finished picture. */
+export const minSceneSeconds = (style) => { const len = style.duration || 10; return Math.ceil((Math.min(len, (style.poster ?? len * 0.6) + 0.8) / MAX_SPEED) * 2) / 2; };
+
 /** The most saturated color of a palette (used for transition accents). */
 function accentOf(style) {
   let best = '#ffffff', bestC = -1;
@@ -112,11 +130,6 @@ function accentOf(style) {
   return best;
 }
 
-const CAPTION_LOOK = {
-  bold: { weight: 800, family: 'sans', size: [56, 64], lh: 1.22, lines: 2 },
-  minimal: { weight: 600, family: 'sans', size: [44, 50], lh: 1.25, lines: 2 },
-  karaoke: { weight: 900, family: 'sans', size: [62, 72], lh: 1.2, lines: 2 },
-};
 const KARAOKE_HI = '#ffe14d';
 
 export class Composer {
@@ -150,7 +163,8 @@ export class Composer {
     let t = 0;
     this.timeline = this.project.scenes.map((s, index) => {
       const style = STYLE_MAP[s.style], styleDur = style.duration || 10;
-      const e = { index, scene: s, style, start: t, duration: s.duration, styleDur, speed: Math.max(1, styleDur / s.duration), key: `${s.style}|${this.aspect}|${JSON.stringify(s.payload)}`, accent: accentOf(style) };
+      const caption = captionPlan(style, s, this.project.captions, this.aspect, this.W, this.H), band = caption?.band || 0;
+      const e = { index, scene: s, style, start: t, duration: s.duration, styleDur, ...scenePace(style, s.duration), caption, band, key: `${s.style}|${this.aspect}|${band}|${JSON.stringify(s.payload)}`, accent: accentOf(style) };
       t += s.duration; return e;
     });
     this.total = t;
@@ -158,7 +172,7 @@ export class Composer {
     // drop stages that no longer belong to any scene
     const keys = new Set(this.timeline.map((e) => e.key));
     for (const [k, e] of this.cache) if (!keys.has(k)) this._evict(k, e);
-    await loadFonts();
+    await loadFonts(this.project.scenes.map((s) => s.caption).join(' '));
     await this.ensure(clamp(at, 0, this.total));
     return this;
   }
@@ -206,7 +220,7 @@ export class Composer {
     }
     const info = this.timeline.find((x) => x.key === key);
     const canvas = lib.makeCanvas(Math.round(this.W * this.scale), Math.round(this.H * this.scale));
-    const stage = new Stage(canvas, { aspect: this.aspect, scale: this.scale });
+    const stage = new Stage(canvas, { aspect: this.aspect, scale: this.scale, captionBand: info.band });
     e = { key, canvas, stage, ready: false, used: ++this._tick, evicted: false };
     e.promise = loadStage(stage, info.style, info.scene.payload, this.aspect).then(() => {
       if (e.evicted || this._disposed) { stage.dispose(); return; }
@@ -219,8 +233,8 @@ export class Composer {
   /** Number of live stages (for tests / diagnostics). */
   get aliveCount() { return this.cache.size; }
 
-  /** Scene-local time -> style time. Short scenes play faster to keep the style's full arc; long scenes hold the end. */
-  _styleTime(e, local) { return clamp(local * e.speed, 0, e.styleDur); }
+  /** Scene-local time -> style time (see scenePace). Long scenes hold the end. */
+  _styleTime(e, local) { return clamp(e.from + local * e.speed, 0, e.styleDur); }
 
   /** Render one scene's stage at its local time; returns { canvas, zoom } or null if not loaded yet. */
   _frame(index, local) {
@@ -229,9 +243,31 @@ export class Composer {
     c.used = ++this._tick;
     c.stage.render(this._styleTime(e, local));
     // gentle push-in while a long scene holds its final composition
-    const holdStart = e.styleDur / e.speed, holdLen = e.duration - holdStart;
+    const holdStart = (e.styleDur - e.from) / e.speed, holdLen = e.duration - holdStart;
     const zoom = holdLen > 1 ? 1 + 0.03 * ease.inOutSine(clamp((local - holdStart) / holdLen)) : 1;
-    return { canvas: c.canvas, zoom };
+    return { canvas: this._lift(c, e.caption), zoom };
+  }
+
+  /** Move the picture up, and shrink it if needed, to clear room for the caption under it. */
+  _lift(c, plan) {
+    if (!plan || (!plan.shift && plan.scale === 1)) return c.canvas;
+    const src = c.canvas, cw = src.width, ch = src.height, out = (c.lifted ||= lib.makeCanvas(cw, ch));
+    if (out.width !== cw || out.height !== ch) { out.width = cw; out.height = ch; }
+    const g = out.getContext('2d'), w = Math.round(cw * plan.scale), h = Math.round(ch * plan.scale), x = Math.round((cw - w) / 2), y = -Math.round(plan.shift * this.scale);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.imageSmoothingQuality = 'high';
+    // continue the picture past its edges in the average color of its outer rim, so bands and backgrounds run on
+    const rim = 0.05, strip = (key, sw, sh, ...from) => {
+      const k = ((c.rims ||= {})[key] ||= lib.makeCanvas(sw, sh)); if (k.width !== sw || k.height !== sh) { k.width = sw; k.height = sh; }
+      const kg = k.getContext('2d'); kg.imageSmoothingQuality = 'high'; kg.clearRect(0, 0, sw, sh); kg.drawImage(src, ...from, 0, 0, sw, sh); return k;
+    };
+    const bw = Math.max(1, Math.round(cw / 40));
+    g.drawImage(strip('bottom', bw, 1, 0, ch * (1 - rim), cw, ch * rim), 0, y + h - 1, cw, ch - y - h + 1);
+    if (x > 0) {
+      g.drawImage(strip('left', 1, ch, 0, 0, cw * rim, ch), 0, y, x + 1, h);
+      g.drawImage(strip('right', 1, ch, cw * (1 - rim), 0, cw * rim, ch), x + w - 1, y, x + 1, h);
+    }
+    g.drawImage(src, x, y, w, h);
+    return out;
   }
 
   _draw(f, { x = 0, y = 0, scale = 1, alpha = 1 } = {}) {
@@ -350,22 +386,21 @@ export class Composer {
     const cap = this.project.captions, key = `${index}|${text}|${cap.style}|${cap.position}|${this.aspect}`;
     let L = this._capCache.get(key);
     if (L) return L;
-    const look = CAPTION_LOOK[cap.style] || CAPTION_LOOK.bold, portrait = this.H > this.W, W = this.W;
-    const safe = lib.safeArea(this.W, this.H), maxW = Math.min(safe.w * (portrait ? 0.96 : 0.8), W * 0.86);
-    const base = look.size[portrait ? 1 : 0], g = this.g;
+    const look = CAPTION_LOOK[cap.style] || CAPTION_LOOK.bold, W = this.W, { lines: maxLines, size: base } = e.caption;
+    const safe = lib.safeArea(this.W, this.H), maxW = Math.min(safe.w * (this.H > W ? 0.96 : 0.86), W * 0.86), g = this.g;
     const words = text.split(/\s+/).filter(Boolean);
-    let size, pages;
-    // whole caption in <= N lines at the biggest size that fits; otherwise paginate at a readable size
-    const fit = lib.fitParagraph(g, text, maxW, look.lines * base * look.lh, base, Math.round(base * 0.82), look.weight, look.family, look.lh, look.lines);
     g.save();
-    if (fit.lines.length <= look.lines && fit.lines.length * fit.lineHeight <= look.lines * base * look.lh + 0.5) {
-      size = fit.size; g.font = lib.font(look.weight, size, look.family);
-      pages = [lib.wrapLines(g, text, maxW)];
-    } else {
-      size = Math.round(base * 0.9); g.font = lib.font(look.weight, size, look.family);
-      const lines = lib.wrapLines(g, text, maxW); pages = [];
-      for (let i = 0; i < lines.length; i += look.lines) pages.push(lines.slice(i, i + look.lines));
+    const wrap = (sz, w) => { g.font = lib.font(look.weight, sz, look.family); return lib.wrapLines(g, text, w); };
+    // the whole caption when it fits, a little smaller if that is enough; otherwise a few pages at a readable size
+    let size = base; while (size > base * 0.84 && wrap(size, maxW).length > maxLines) size -= 1;
+    let lines = wrap(size, maxW);
+    if (lines.length > maxLines) {
+      size = Math.round(base * 0.92); lines = wrap(size, maxW);
+      // even out the lines so the last page is not a single word
+      const count = lines.length; let w = maxW; while (w > maxW * 0.5 && wrap(size, w - 20).length === count) w -= 20;
+      lines = wrap(size, w);
     }
+    const pages = []; for (let i = 0; i < lines.length; i += maxLines) pages.push(lines.slice(i, i + maxLines));
     // measure words for karaoke + timing
     const space = g.measureText(' ').width;
     let wordIndex = 0;
@@ -375,14 +410,14 @@ export class Composer {
     });
     g.restore();
     const lineH = size * look.lh, totalChars = paged.reduce((s, p) => s + p.chars, 0) || 1;
-    L = { look, size, lineH, pages: paged, totalChars, words: words.length, safe, portrait };
+    L = { look, size, lineH, pages: paged, totalChars, words: words.length };
     if (this._capCache.size > 200) this._capCache.clear();
     this._capCache.set(key, L);
     return L;
   }
 
   _captions(T, index, local) {
-    const e = this.timeline[index]; if (!e || !e.scene.caption) return;
+    const e = this.timeline[index]; this.captionBox = null; if (!e?.caption) return;
     const L = this._captionLayout(index), cap = this.project.captions, g = this.g;
     const lead = index > 0 && e.scene.transition !== 'cut' ? TRANSITION_TIME * 0.55 : 0.12;
     const a = lead, b = Math.max(a + 0.5, e.duration - 0.12), span = b - a;
@@ -397,13 +432,11 @@ export class Composer {
     const fadeIn = pageIdx === 0 ? seg(local, pa - 0.15, pa + 0.12, ease.outCubic) : seg(local, pa, pa + 0.1, ease.outCubic);
     const fadeOut = pageIdx === L.pages.length - 1 ? 1 - seg(local, pb - 0.12, pb + 0.04) : 1;
     const alpha = Math.min(fadeIn, fadeOut); if (alpha <= 0) return;
-    const { look, size, lineH, safe } = L, n = page.lines.length;
-    const blockH = n * lineH;
-    const padY = cap.style === 'minimal' ? 0 : size * 0.22;
-    // landscape/square: sit in the bottom margin band (styles keep their own text inside the safe area);
-    // portrait: stay above the platform UI reserve at the bottom of the safe area
-    const bottom = L.portrait ? safe.y + safe.h : this.H * 0.955;
-    const cy = cap.position === 'middle' ? this.H / 2 : bottom - blockH / 2 - padY;
+    const { look, size, lineH } = L, blockH = page.lines.length * lineH, pad = size * 0.24;
+    const cy = e.caption.centered ? this.H / 2 : e.caption.bottom - blockH / 2 - pad;
+    const boxW = Math.max(...page.lines.map((l) => l.width)) + size * 0.68;
+    this.captionBox = { x: (this.W - boxW) / 2, y: cy - blockH / 2 - pad, w: boxW, h: blockH + pad * 2, pictureEnd: this.H * e.caption.scale - e.caption.shift }; // for the overlap check
+    if (this.hideCaptions) return;
     const rise = (1 - fadeIn) * size * 0.35;
     g.save(); g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     g.globalAlpha = alpha; g.textBaseline = 'middle'; g.textAlign = 'left';
@@ -453,7 +486,7 @@ export class Composer {
       try { list = typeof e.style.sfx === 'function' ? e.style.sfx(e.scene.payload) || [] : []; } catch { list = []; }
       for (const c of Array.isArray(list) ? list : []) {
         if (!c || typeof c.id !== 'string' || !Number.isFinite(Number(c.t))) continue;
-        const local = Number(c.t) / e.speed;
+        const local = (Number(c.t) - e.from) / e.speed;
         if (local < 0 || local > e.duration - 0.08) continue;
         out.push({ t: +(e.start + local).toFixed(4), id: c.id, gain: clamp(num(c.gain, 1), 0, 2) });
       }

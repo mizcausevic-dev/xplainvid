@@ -7,6 +7,7 @@ export default {
   title: 'Cost Showdown',
   tagline: 'Options square off in a poster-style versus layout: bars and coin stacks grow, the cheapest is crowned, and a savings stamp slams down.',
   tech: '2d',
+  captionBand: false, // too dense to squeeze: a caption moves the whole picture up instead
   duration: 12,
   mood: 'epic',
   palette: ['#f3ecdf', '#16120e', '#ff5a36', '#2b59ff', '#f5b700', '#14a35a'],
