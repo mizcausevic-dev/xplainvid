@@ -2,8 +2,9 @@
 // Security: user and payload text only ever reaches the DOM through textContent / value / attributes.
 import { ASPECTS, isAspect, Stage, encodePayload, decodePayload, lib } from '../engine/core.js';
 import { STYLES, STYLE_MAP, COLLECTIONS } from '../styles/index.js';
-import { Composer, validateProject, emptyProject, makeScene, loadStage, resolveMood, autoMood, TRANSITIONS, TRANSITION_TIME, CAPTION_STYLES, CAPTION_POSITIONS, LIMITS, FPS_OPTIONS } from '../engine/compose.js';
+import { Composer, validateProject, emptyProject, makeScene, loadStage, resolveMood, autoMood, TRANSITIONS, TRANSITION_TIME, CAPTION_STYLES, CAPTION_POSITIONS, scenePace, minSceneSeconds, MAX_SPEED, LIMITS, FPS_OPTIONS } from '../engine/compose.js';
 import { AudioPreview, renderSoundtrack, MOODS, MOOD_INFO } from '../engine/audio.js';
+import { repeatsScreen } from '../engine/captions.js';
 import { sampleFields, sampleReport, fieldState, contentFields, CAPTION_KEY } from '../engine/provenance.js';
 import { planScript, derivedOrigin, shorten, aiPrompt, jsonFromReply } from '../engine/script.js';
 import { TEMPLATES } from './presets.js';
@@ -79,7 +80,7 @@ let audioDirty = true;
 // timeline layout derived from the project (same math as the composer)
 function layout() {
   let s = 0;
-  return project.scenes.map((sc, i) => { const st = STYLE_MAP[sc.style]; const e = { i, start: s, dur: sc.duration, style: st, speed: Math.max(1, (st?.duration || 10) / sc.duration) }; s += sc.duration; return e; });
+  return project.scenes.map((sc, i) => { const st = STYLE_MAP[sc.style]; const e = { i, start: s, dur: sc.duration, style: st, ...scenePace(st || {}, sc.duration) }; s += sc.duration; return e; });
 }
 const totalDuration = () => project.scenes.reduce((a, s) => a + s.duration, 0);
 
@@ -240,7 +241,7 @@ function seek(nt, { keepPlaying = true } = {}) {
 }
 function sceneLocalPoster(i) {
   const L = layout()[i]; if (!L) return 0;
-  const local = Math.min(L.dur - 0.05, posterTime(L.style) / L.speed);
+  const local = Math.min(L.dur - 0.05, (posterTime(L.style) - L.from) / L.speed);
   return L.start + Math.max(i > 0 ? TRANSITION_TIME + 0.05 : 0, local);
 }
 
@@ -566,9 +567,12 @@ function renderInspector() {
   const durNum = h('input', { class: 'input num', type: 'number', min: LIMITS.minDur, max: LIMITS.maxDur, step: 0.5, value: sc.duration, 'aria-label': 'Scene length in seconds' });
   const durRange = h('input', { class: 'range', type: 'range', min: LIMITS.minDur, max: LIMITS.maxDur, step: 0.5, value: sc.duration, 'aria-label': 'Scene length' });
   const durHint = h('p', { class: 'hint' });
+  const fullBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', hidden: true, onclick: () => setDur(minSceneSeconds(st)) });
   const updHint = () => {
-    const d = project.scenes[sel].duration, sp = st.duration / d;
-    durHint.textContent = sp > 1.04 ? `The style runs ${st.duration} s, so it plays ${Math.round(sp * 10) / 10}× faster to fit.` : d > st.duration + 0.05 ? `The style runs ${st.duration} s, then holds its final frame with a slow push-in.` : `Matches the style's natural length (${st.duration} s).`;
+    const d = project.scenes[sel].duration, { speed: sp, from } = scenePace(st, d), full = minSceneSeconds(st);
+    fullBtn.hidden = from <= 0.05; fullBtn.textContent = `Use ${full} s`;
+    durHint.classList.toggle('warn', from > 0.05);
+    durHint.textContent = from > 0.05 ? `Too short to show the whole animation. It plays at ${MAX_SPEED}× and skips the first ${Math.round(from * 10) / 10} s of it. ${full} s shows everything.` : sp > 1.04 ? `The style runs ${st.duration} s, so it plays ${Math.round(sp * 10) / 10}× faster to fit.` : d > st.duration + 0.05 ? `The style runs ${st.duration} s, then holds its final frame with a slow push-in.` : `Matches the style's natural length (${st.duration} s).`;
   };
   const setDur = (v, src) => {
     const d = clamp(Math.round((Number(v) || st.duration) * 10) / 10, LIMITS.minDur, LIMITS.maxDur);
@@ -579,7 +583,7 @@ function renderInspector() {
   durNum.addEventListener('change', () => setDur(durNum.value, durNum));
   updHint();
   const timing = group('Timing',
-    h('div', { class: 'field' }, h('div', { class: 'field-head' }, h('span', { class: 'label', text: 'Length' }), h('span', { class: 'unit-wrap' }, durNum, h('span', { class: 'unit', text: 's' }))), durRange, durHint),
+    h('div', { class: 'field' }, h('div', { class: 'field-head' }, h('span', { class: 'label', text: 'Length' }), h('span', { class: 'unit-wrap' }, durNum, h('span', { class: 'unit', text: 's' }))), durRange, durHint, fullBtn),
     h('div', { class: 'field' }, h('span', { class: 'label', text: 'Transition in', id: 'tr-label' }),
       sel === 0 ? h('p', { class: 'hint', text: 'The first scene opens on a cut.' }) :
         h('div', { class: 'chips tr-chips', role: 'group', 'aria-labelledby': 'tr-label' }, ...TRANSITIONS.map((tr) => h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(sc.transition === tr), text: TRANSITION_LABEL[tr],
@@ -589,16 +593,19 @@ function renderInspector() {
   // ---- caption
   const cap = h('textarea', { class: 'textarea', rows: 3, maxLength: LIMITS.caption, value: sc.caption, placeholder: 'Narration for this scene. Shown as captions.' });
   const capHint = h('p', { class: 'hint' });
-  const fitBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { const d = estimateDuration(project.scenes[sel].caption); setDur(d); toast(`Scene length set to ${d} s to fit the caption`); } }, icon('fit'), 'Fit length to caption');
-  const updCap = () => { const n = words(cap.value), need = n / 2.6; capHint.textContent = n ? `${n} word${n === 1 ? '' : 's'} · about ${Math.round(need * 10) / 10} s to read at 2.6 words/s` : 'Captions appear over the scene. Style and position live in the Project tab.'; fitBtn.hidden = !n || Math.abs(estimateDuration(cap.value) - project.scenes[sel].duration) < 0.6; };
+  const repeatHint = h('p', { class: 'hint', id: 'cap-repeats', text: 'The scene already shows these words, so this caption stays off the picture. It is still in the .srt file. Change this under Project, Captions.' });
+  const fitBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { const d = sceneSeconds(st, project.scenes[sel].caption); setDur(d); toast(`Scene length set to ${d} s to fit the caption`); } }, icon('fit'), 'Fit length to caption');
+  const updCap = () => { const n = words(cap.value), need = n / 2.6; const now = project.scenes[sel]; repeatHint.hidden = project.captions.repeats === 'show' || !project.captions.enabled || !repeatsScreen(st, now.payload, cap.value); capHint.textContent = n ? `${n} word${n === 1 ? '' : 's'} · about ${Math.round(need * 10) / 10} s to read at 2.6 words/s` : 'Captions appear over the scene. Style and position live in the Project tab.'; fitBtn.hidden = !n || Math.abs(sceneSeconds(st, cap.value) - project.scenes[sel].duration) < 0.6; };
   cap.addEventListener('input', () => { commit((p) => { p.scenes[sel].caption = cap.value; setOrigin(p.scenes[sel], CAPTION_KEY, null); }, { key: `cap:${sel}`, scope: 'payload' }); updCap(); syncFieldStates(); });
   updCap();
   const capField = field('Caption text', cap, { counter: counterFor(cap, LIMITS.caption) }); capField.dataset.field = CAPTION_KEY;
-  pane.append(group('Caption', capField, capHint, fitBtn));
+  pane.append(group('Caption', capField, capHint, repeatHint, fitBtn));
   syncFieldStates();
 }
 let trPreviewTimer = 0;
 function previewTransition() { clearTimeout(trPreviewTimer); play(); trPreviewTimer = setTimeout(() => { if (playing) pause(); }, 1400); }
+/** Long enough to read the caption and to show the style from start to finished picture. */
+const sceneSeconds = (style, text) => Math.max(estimateDuration(text), minSceneSeconds(style));
 const estimateDuration = (text) => clamp(Math.round((words(text) / 2.6 + 1.2) * 2) / 2, 3, LIMITS.maxDur);
 
 /** Mark where a value came from: 'kept', 'derived', or null to go back to comparing it with the demo copy. */
@@ -697,7 +704,9 @@ function renderProjectPane() {
   pane.append(group('Captions',
     switchRow('Show captions', project.captions.enabled, (v) => commit((p) => { p.captions.enabled = v; }, { scope: 'meta' })),
     h('div', { class: 'field' }, h('span', { class: 'label', text: 'Style' }), segControl('Caption style', CAPTION_STYLES.map((s) => [s, CAPTION_LABEL[s]]), project.captions.style, (v) => commit((p) => { p.captions.style = v; }, { scope: 'meta' }))),
-    h('div', { class: 'field' }, h('span', { class: 'label', text: 'Position' }), segControl('Caption position', CAPTION_POSITIONS.map((s) => [s, s === 'bottom' ? 'Bottom' : 'Middle']), project.captions.position, (v) => commit((p) => { p.captions.position = v; }, { scope: 'meta' })))));
+    h('div', { class: 'field' }, h('span', { class: 'label', text: 'Position' }), segControl('Caption position', CAPTION_POSITIONS.map((s) => [s, s === 'bottom' ? 'Bottom' : 'Middle']), project.captions.position, (v) => commit((p) => { p.captions.position = v; }, { scope: 'meta' }))),
+    switchRow('Hide captions that repeat the screen', project.captions.repeats !== 'show', (v) => { commit((p) => { p.captions.repeats = v ? 'hide' : 'show'; }, { scope: 'meta' }); renderInspector(); }),
+    h('p', { class: 'hint', text: 'At the bottom, captions keep clear of the words in the scene. In the middle, they can cover them.' })));
 
   // voice-over
   const vo = group('Voice-over');
@@ -852,7 +861,7 @@ function scriptStep(step) {
 }
 function updateScriptStats() {
   const text = $('script-text').value, plan = planScript(text, LIMITS.scenes);
-  const total = plan.reduce((a, l) => a + estimateDuration(l.text), 0);
+  const total = plan.reduce((a, l) => a + sceneSeconds(STYLE_MAP[l.options[0].style], l.text), 0);
   $('script-stats').textContent = plan.length ? `${plan.length} scene${plan.length === 1 ? '' : 's'} · about ${fmtDur(total)} · ${words(text)} words` : 'Separate paragraphs with a blank line. About 2.6 words per second.';
   $('script-go').disabled = !plan.length; $('script-ai-open').disabled = !plan.length;
 }
@@ -881,7 +890,7 @@ function reviewRow(line, i) {
 function buildFromReview() {
   const scenes = SCRIPT.plan.map((line, i) => {
     const o = line.options[SCRIPT.picks[i]];
-    return makeScene(STYLE_MAP[o.style], { payload: o.payload, origin: derivedOrigin(o.style), duration: estimateDuration(line.text), transition: i === 0 ? 'cut' : SCENE_TRANSITIONS[(i - 1) % SCENE_TRANSITIONS.length], caption: line.text.slice(0, LIMITS.caption) });
+    return makeScene(STYLE_MAP[o.style], { payload: o.payload, origin: derivedOrigin(o.style), duration: sceneSeconds(STYLE_MAP[o.style], line.text), transition: i === 0 ? 'cut' : SCENE_TRANSITIONS[(i - 1) % SCENE_TRANSITIONS.length], caption: line.text.slice(0, LIMITS.caption) });
   });
   addScenes(scenes, shorten(SCRIPT.plan[0].text, 60).text, 'from your script');
 }

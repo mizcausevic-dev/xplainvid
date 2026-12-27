@@ -7,17 +7,19 @@ own licenses (the three.js and mp4-muxer files are unmodified upstream builds). 
 |---|---|---|---|---|
 | [three.js](https://github.com/mrdoob/three.js) | r187 | `vendor/three/` (core, module, `addons/RoomEnvironment.js`, `addons/RoundedBoxGeometry.js`) | MIT (`vendor/three/LICENSE`) | © 2010-2026 three.js authors |
 | [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) | 5.2.2 (`build/mp4-muxer.mjs`, byte-identical to 5.2.1) | `vendor/mp4-muxer/mp4-muxer.mjs` | MIT (`vendor/mp4-muxer/LICENSE`) | © 2023 Vanilagy |
-| Inter | variable 400-900 | `vendor/fonts/Inter-400_900.woff2` | SIL Open Font License 1.1 | © The Inter Project Authors |
-| Manrope | variable 400-800 | `vendor/fonts/Manrope-400_800.woff2` | SIL Open Font License 1.1 | © The Manrope Project Authors |
-| Space Grotesk | variable 400-700 | `vendor/fonts/SpaceGrotesk-400_700.woff2` | SIL Open Font License 1.1 | © The Space Grotesk Project Authors |
-| JetBrains Mono | variable 400-700 | `vendor/fonts/JetBrainsMono-400_700.woff2` | SIL Open Font License 1.1 | © The JetBrains Mono Project Authors |
-| Anton | 400 | `vendor/fonts/Anton-400.woff2` | SIL Open Font License 1.1 | © The Anton Project Authors |
-| Bebas Neue | 400 | `vendor/fonts/BebasNeue-400.woff2` | SIL Open Font License 1.1 | © The Bebas Neue Project Authors |
-| Archivo Black | 400 | `vendor/fonts/ArchivoBlack-400.woff2` | SIL Open Font License 1.1 | © The Archivo Black Project Authors |
+| Inter | variable 400-900 | `vendor/fonts/Inter-400_900.woff2`, `Inter-ext-400_900.woff2` | SIL Open Font License 1.1 | © The Inter Project Authors |
+| Manrope | variable 400-800 | `vendor/fonts/Manrope-400_800.woff2`, `Manrope-ext-400_800.woff2` | SIL Open Font License 1.1 | © The Manrope Project Authors |
+| Space Grotesk | variable 400-700 | `vendor/fonts/SpaceGrotesk-400_700.woff2`, `SpaceGrotesk-ext-400_700.woff2` | SIL Open Font License 1.1 | © The Space Grotesk Project Authors |
+| JetBrains Mono | variable 400-700 | `vendor/fonts/JetBrainsMono-400_700.woff2`, `JetBrainsMono-ext-400_700.woff2` | SIL Open Font License 1.1 | © The JetBrains Mono Project Authors |
+| Anton | 400 | `vendor/fonts/Anton-400.woff2`, `Anton-ext-400.woff2` | SIL Open Font License 1.1 | © The Anton Project Authors |
+| Bebas Neue | 400 | `vendor/fonts/BebasNeue-400.woff2`, `BebasNeue-ext-400.woff2` | SIL Open Font License 1.1 | © The Bebas Neue Project Authors |
+| Archivo Black | 400 | `vendor/fonts/ArchivoBlack-400.woff2`, `ArchivoBlack-ext-400.woff2` | SIL Open Font License 1.1 | © The Archivo Black Project Authors |
+| Caveat Brush (stands in for the letters Permanent Marker lacks, such as Č) | 400 | `vendor/fonts/CaveatBrush-ext-400.woff2` | SIL Open Font License 1.1 | © 2015 Google Inc. |
 | Permanent Marker | 400 | `vendor/fonts/PermanentMarker-400.woff2` | Apache License 2.0 | © Font Diner |
 | [Natural Earth](https://www.naturalearthdata.com) 1:110m land | outer rings, quantized to 0.1° and delta-encoded | `styles/maps/_geo.js` | Public domain ([terms of use](https://www.naturalearthdata.com/about/terms-of-use/)) | Made with Natural Earth |
 
-The fonts are latin subsets obtained from Google Fonts. Their copyright notices and the full texts of the
+The fonts are latin subsets obtained from Google Fonts. The `-ext-` files are their Latin Extended subsets, from the
+Fontsource npm packages (version 6), unmodified. Their copyright notices and the full texts of the
 SIL Open Font License 1.1 and the Apache License 2.0 are reproduced in [License texts](#license-texts) below.
 
 ## Tooling (not shipped to the browser)
@@ -42,7 +44,7 @@ any channel, brand or person.
 
 ### SIL Open Font License 1.1
 
-Applies to Inter, Manrope, Space Grotesk, JetBrains Mono, Anton, Bebas Neue and Archivo Black in `vendor/fonts/`.
+Applies to Inter, Manrope, Space Grotesk, JetBrains Mono, Anton, Bebas Neue, Archivo Black and Caveat Brush in `vendor/fonts/`.
 Copyright notices (as stored in each font's name table):
 
 ```text
@@ -53,6 +55,7 @@ Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/
 Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
 Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue)
 Copyright 2017 The Archivo Black Project Authors (https://github.com/Omnibus-Type/ArchivoBlack)
+Copyright 2015 Google Inc. (Caveat Brush)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at: https://openfontlicense.org

@@ -12,16 +12,25 @@ export const isAspect = (a) => typeof a === 'string' && Object.hasOwn(ASPECTS, a
 export const FPS = 30;
 
 // ---------- fonts ----------
+const FONT_SPECS = ['400 20px Inter', '700 20px Inter', '800 20px Inter', '900 20px Inter', '600 20px Manrope', '800 20px Manrope',
+  '400 20px "JetBrains Mono"', '700 20px "JetBrains Mono"', '400 20px Anton', '400 20px "Archivo Black"',
+  '500 20px "Space Grotesk"', '700 20px "Space Grotesk"', '400 20px "Permanent Marker"', '400 20px "Bebas Neue"'];
 let fontsReady = null;
-/** Resolves once every self-hosted family is loaded, so text measurement is stable. */
-export function loadFonts() {
+let extReady = null;
+/** Letters outside the basic files, such as Č, Ł or ğ. They live in separate font files that load only when needed. */
+const EXTENDED = /[\u0100-\u02ff\u1d00-\u1eff\u20a0-\u20ab\u20ad-\u20c0\u2c60-\u2c7f\ua720-\ua7ff]/;
+/** Resolves once every self-hosted family is loaded, so text measurement is stable. Pass the text that will be drawn. */
+export function loadFonts(text = '') {
+  const basic = loadBasicFonts();
+  if (typeof document === 'undefined' || !document.fonts || !EXTENDED.test(text)) return basic;
+  extReady ||= basic.then(() => Promise.all(FONT_SPECS.map((s) => document.fonts.load(s, '\u010c').catch(() => null)))).then(() => document.fonts.ready);
+  return extReady;
+}
+function loadBasicFonts() {
   if (fontsReady) return fontsReady;
-  const specs = ['400 20px Inter', '700 20px Inter', '800 20px Inter', '900 20px Inter', '600 20px Manrope', '800 20px Manrope',
-    '400 20px "JetBrains Mono"', '700 20px "JetBrains Mono"', '400 20px Anton', '400 20px "Archivo Black"',
-    '500 20px "Space Grotesk"', '700 20px "Space Grotesk"', '400 20px "Permanent Marker"', '400 20px "Bebas Neue"'];
   fontsReady = (typeof document === 'undefined' || !document.fonts)
     ? Promise.resolve()
-    : Promise.all(specs.map((s) => document.fonts.load(s).catch(() => null))).then(() => document.fonts.ready);
+    : Promise.all(FONT_SPECS.map((s) => document.fonts.load(s).catch(() => null))).then(() => document.fonts.ready);
   return fontsReady;
 }
 
@@ -88,12 +97,20 @@ function disposeScene(scene) {
 }
 
 // ---------- Stage ----------
+/** Run fn while every canvas ignores text, to get a style's picture without its words. */
+function withoutText(fn) {
+  const undo = [];
+  for (const C of [globalThis.CanvasRenderingContext2D, globalThis.OffscreenCanvasRenderingContext2D]) for (const k of C ? ['fillText', 'strokeText'] : []) { const own = C.prototype[k]; undo.push(() => { C.prototype[k] = own; }); C.prototype[k] = () => {}; }
+  try { return fn(); } finally { for (const u of undo) u(); }
+}
 /**
  * new Stage(canvas, { aspect, scale }) ; await stage.load(style, payload) ; stage.render(t)
  * scale = output pixels per logical pixel (logical canvas is 1920x1080 or 1080x1920).
  */
 export class Stage {
-  constructor(canvas, { aspect = '16:9', scale = 0.5 } = {}) {
+  constructor(canvas, { aspect = '16:9', scale = 0.5, captionBand = 0, plain = false } = {}) {
+    this.plain = plain; // true: draw the style without any of its text (set before load)
+    this.captionBand = captionBand; // extra room at the bottom that the style should keep free for a caption
     this.canvas = canvas; this.aspect = isAspect(aspect) ? aspect : '16:9'; this.scale = scale;
     this.g = canvas.getContext('2d', { alpha: false });
     this.style = null; this.inst = null; this.payload = null; this.error = null; this.lastT = 0;
@@ -102,6 +119,7 @@ export class Stage {
   get W() { return ASPECTS[this.aspect][0]; }
   get H() { return ASPECTS[this.aspect][1]; }
   get duration() { return this.style?.duration || 10; }
+  _safe() { const s = lib.safeArea(this.W, this.H); return this.captionBand ? { ...s, h: s.h - this.captionBand } : s; }
   _size() {
     const w = Math.round(this.W * this.scale), h = Math.round(this.H * this.scale);
     if (this.canvas.width !== w) this.canvas.width = w;
@@ -111,14 +129,14 @@ export class Stage {
     this.dispose();
     this.style = style; this.aspect = isAspect(aspect) ? aspect : this.aspect; this._size();
     this.payload = resolvePayload(style, payload); this.error = null;
-    await loadFonts();
-    const ctx = { W: this.W, H: this.H, aspect: this.aspect, portrait: this.H > this.W, p: this.payload, lib, safe: lib.safeArea(this.W, this.H), duration: style.duration };
+    await loadFonts(JSON.stringify(this.payload));
+    const ctx = { W: this.W, H: this.H, aspect: this.aspect, portrait: this.H > this.W, p: this.payload, lib, safe: this._safe(), duration: style.duration };
     try {
       if (style.tech === '3d') {
         const t3 = await loadThree();
         ctx.THREE = t3.THREE; ctx.kit = t3.kit; ctx.renderer = getRenderer();
       }
-      this.inst = (await style.setup(ctx)) || {};
+      this.inst = (await (this.plain ? withoutText(() => style.setup(ctx)) : style.setup(ctx))) || {};
     } catch (e) { this.error = e; console.error(`[xplainvid] setup failed for ${style.id}:`, e); this.inst = null; }
     return this;
   }
@@ -127,7 +145,8 @@ export class Stage {
   async setAspect(aspect) { return this.load(this.style, this.payload, aspect); }
   setScale(scale) { this.scale = scale; this._size(); }
   /** Render frame at time t (seconds) into the output canvas. */
-  render(t) {
+  render(t) { return this.plain ? withoutText(() => this._render(t)) : this._render(t); }
+  _render(t) {
     const { g, W, H, scale } = this; this.lastT = t;
     this._size();
     g.setTransform(1, 0, 0, 1, 0, 0);

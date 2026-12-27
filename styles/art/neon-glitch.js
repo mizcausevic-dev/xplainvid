@@ -138,6 +138,7 @@ export default {
     // ---------- painters ----------
     const rain = (g, t, alpha, density = 1) => {
       const fs = portrait ? 26 : 22, lh = fs * 1.15, cols = Math.ceil(W / (fs * 1.3));
+      g.decorText = true; // falling glyphs are texture, so a caption may sit on them
       g.save(); g.font = font(400, fs, 'mono'); g.textAlign = 'center';
       for (let c = 0; c < cols; c++) {
         if (h01(c, 1) > density) continue;
@@ -152,7 +153,7 @@ export default {
           g.fillText(ch, x, y);
         }
       }
-      g.restore();
+      g.restore(); g.decorText = false;
     };
     const floor = (g, t, k) => {
       g.save();

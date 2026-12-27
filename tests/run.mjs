@@ -21,7 +21,9 @@ import http from 'node:http';
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const lib = await import('../engine/lib.js');
 const { resolvePayload, encodePayload, decodePayload, ASPECTS, isAspect } = await import('../engine/core.js');
-const { validateProject, emptyProject, LIMITS, TRANSITIONS } = await import('../engine/compose.js');
+const { validateProject, emptyProject, LIMITS, TRANSITIONS, MAX_SPEED, scenePace, minSceneSeconds, repeatsScreen } = await import('../engine/compose.js');
+const { captionPlan, CAPTION_BAND } = await import('../engine/captions.js');
+const { CAPTION_ZONES } = await import('../styles/caption-zones.js');
 const { MOODS, SFX_IDS } = await import('../engine/audio.js');
 const { STYLES, STYLE_MAP, COLLECTIONS, getStyle } = await import('../styles/index.js');
 const { INTENTS, STYLE_INTENTS } = await import('../styles/intents.js');
@@ -443,6 +445,40 @@ describe('sample content: never ship a style\'s demo copy by accident', () => {
 });
 
 // ------------------------------------------------------------------------------------------------ CLI (no browser)
+describe('captions and pace', () => {
+  const caps = { enabled: true, style: 'bold', position: 'bottom', repeats: 'hide' };
+  it('no style ever plays faster than 1.5x, and every scene ends past its finished picture', () => {
+    for (const st of STYLES) for (const d of [1, 2.5, 3.5, 5, 8, st.duration, 40]) {
+      const { speed, from } = scenePace(st, d);
+      assert.ok(speed >= 1 && speed <= MAX_SPEED, `${st.id} at ${d} s plays at ${speed}x`); assert.ok(from >= 0);
+      assert.ok(from + d * speed >= Math.min(st.duration, (st.poster ?? st.duration * 0.6) + 0.8) - 1e-9, `${st.id} at ${d} s stops before its finished picture`);
+      assert.equal(scenePace(st, Math.max(d, minSceneSeconds(st))).from, 0, `${st.id}: minSceneSeconds shows the start too`);
+    }
+    assert.equal(MAX_SPEED, 1.5);
+  });
+  it('ready-made scenes are long enough to show their whole style', () => {
+    for (const t of [...PRESETS, ...TEMPLATES]) for (const s of t.project.scenes) assert.ok(s.duration >= minSceneSeconds(STYLE_MAP[s.style]), `${t.id}/${s.style}: ${s.duration} s, needs ${minSceneSeconds(STYLE_MAP[s.style])}`);
+  });
+  it('a caption is hidden only when every meaningful word is already on screen', () => {
+    const st = STYLE_MAP['kinetic-stomp'], p = { ...st.defaults, sentence: 'We cut build time by 40%', keyword: '40%', kicker: '', cta: '' };
+    assert.equal(repeatsScreen(st, p, 'We cut the build time by 40%.'), true);
+    for (const c of ['We cut build time by 41%', 'We cut build time by 40% for free', 'Nothing alike', '', 'the of a']) assert.equal(repeatsScreen(st, p, c), false, c);
+    const plan = (captions) => captionPlan(st, { payload: p, caption: 'We cut build time by 40%' }, captions, '16:9', 1920, 1080);
+    assert.equal(plan(caps), null); assert.ok(plan({ ...caps, repeats: 'show' })); assert.equal(plan({ ...caps, enabled: false }), null);
+    assert.equal(validateProject({ scenes: [], captions: { repeats: 'nope' } }).project.captions.repeats, 'hide');
+    assert.equal(validateProject({ scenes: [], captions: { repeats: 'show' } }).project.captions.repeats, 'show');
+  });
+  it('every style has measured caption room in every shape, and the plan always clears it', () => {
+    for (const st of STYLES) for (const [aspect, [W, H]] of Object.entries(ASPECTS)) for (const style of ['bold', 'minimal', 'karaoke']) {
+      const z = CAPTION_ZONES[st.id]?.[aspect]; assert.ok(z, `${st.id} ${aspect} is not in styles/caption-zones.js: run node tools/caption-zones.mjs`);
+      const p = captionPlan(st, { payload: st.defaults, caption: 'Zebras' }, { ...caps, style }, aspect, W, H), textEnd = (H - (p.band ? z.banded : z.free)) * p.scale - p.shift;
+      const top = p.bottom - (p.lines * 1.2 + 0.48) * p.size;
+      assert.ok(textEnd <= top + 1, `${st.id} ${aspect} ${style}: text ends at ${textEnd}, caption starts at ${top}`);
+      assert.ok(p.scale > 0.68 && p.bottom <= H * (H > W ? 0.84 : 0.97), `${st.id} ${aspect}: scale ${p.scale}`); assert.ok([0, CAPTION_BAND[aspect]].includes(p.band));
+    }
+  });
+});
+
 describe('ready-made projects and style pages', () => {
   it('every preset survives the validator unchanged: real styles, known fields, nothing cut short', async () => {
     for (const { id, project } of PRESETS) {
@@ -755,6 +791,45 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
       assert.deepEqual(errs.filter((e) => /pageerror|TypeError|ReferenceError/.test(e)), [], path);
     }
   });
+  it('captions: drawn clear of the scene, hidden when they repeat it, and nothing else in the frame changes', async () => {
+    const page = await browser.newPage(); await page.goto(srv.url + '/render.html'); await page.waitForFunction(() => !!window.XVR);
+    const r = await page.evaluate(async () => {
+      const { Composer } = await import('/engine/compose.js');
+      const shot = async (caption, captions) => {
+        const c = new Composer(document.createElement('canvas'), { scale: 0.25 });
+        await c.load({ version: 1, scenes: [{ style: 'kinetic-stomp', payload: { sentence: 'We cut build time by half', keyword: 'half', kicker: '', cta: '' }, duration: 8, caption }], captions });
+        c.render(6); const d = c.canvas.getContext('2d').getImageData(0, 0, c.canvas.width, c.canvas.height).data, box = c.captionBox; c.dispose(); return { px: Array.from(d).join(','), box: !!box };
+      };
+      const none = await shot('', { enabled: true }), same = await shot('We cut the build time by half.', { enabled: true }), forced = await shot('We cut the build time by half.', { enabled: true, repeats: 'show' }), other = await shot('Our customers noticed on Monday', { enabled: true });
+      return { hidden: same.px === none.px && !same.box, forced: forced.box && forced.px !== none.px, other: other.box && other.px !== none.px };
+    });
+    await page.close(); assert.deepEqual(r, { hidden: true, forced: true, other: true });
+  });
+  it('Č, Ć, Đ and friends are drawn in each brand font, not a fallback', async () => {
+    const page = await browser.newPage(); const asked = []; page.on('request', (q) => { if (/-ext-/.test(q.url())) asked.push(q.url()); });
+    await page.goto(srv.url + '/render.html'); await page.waitForFunction(() => !!window.XVR);
+    const early = asked.length;
+    const missing = await page.evaluate(async () => {
+      const { loadFonts } = await import('/engine/core.js'); await loadFonts('plain text'); const before = [...document.fonts].filter((f) => f.status === 'loaded' && /U\+100/i.test(f.unicodeRange)).length;
+      await loadFonts('Čačak'); const g = document.createElement('canvas').getContext('2d'), out = before ? ['extended files loaded for plain text'] : [];
+      const width = (font, ch) => { g.font = font; return g.measureText(ch).width; };
+      const alpha = (font, ch) => { g.canvas.width = 120; g.canvas.height = 120; g.font = font; g.fillText(ch, 20, 90); return Array.from(g.getImageData(0, 0, 120, 120).data).filter((_, i) => i % 4 === 3).join(''); };
+      for (const [w, f] of [[400, 'Anton'], [400, 'Bebas Neue'], [400, 'Archivo Black'], [400, 'Permanent Marker'], [800, 'Inter'], [800, 'Manrope'], [700, 'Space Grotesk'], [700, 'JetBrains Mono']]) for (const ch of 'ČĆĐŠŽčćđŁğőÅ') {
+        const own = (fb) => `${w} 70px "${f}", ${fb}`;
+        if (width(own('serif'), ch) !== width(own('monospace'), ch) || alpha(own('serif'), ch) !== alpha(own('monospace'), ch)) out.push(`${f} ${ch}`);
+      }
+      return out;
+    });
+    await page.close(); assert.deepEqual(missing, []); assert.equal(early, 0, 'the extra files wait until they are needed'); assert.ok(asked.length >= 8);
+  });
+  it('Thumbnail Maker starts on a frame without words, and its check catches frame text behind the headline', async () => {
+    const page = await browser.newPage(); await page.goto(srv.url + '/thumbs.html'); const chips = () => page.locator('#checks').innerText();
+    await page.waitForFunction(() => /behind headline/.test(document.querySelector('#checks').innerText));
+    assert.equal(await page.locator('#plain').isChecked(), true); assert.match(await chips(), /No text behind headline/);
+    await page.uncheck('#plain'); await page.waitForFunction(() => /sits on frame text/.test(document.querySelector('#checks').innerText));
+    await page.click('text=Hide frame text'); await page.waitForFunction(() => /No text behind headline/.test(document.querySelector('#checks').innerText));
+    assert.equal(await page.locator('#plain').isChecked(), true); await page.close();
+  });
   it('thumbs.html', async () => { assert.deepEqual(await visit(`thumbs.html#style=${STYLES[0].id}&t=5`, 3000), []); });
   it('player.html', async () => {
     assert.deepEqual(await visit(`player.html?style=${STYLES[0].id}&loop=0&t=3`, 2000), []);
@@ -811,7 +886,7 @@ describe('e2e: CLI render', { skip: SKIP_E2E || (!HAVE_FFMPEG && 'ffmpeg/ffprobe
     const file = join(dir, 'deskmate.json'), out = join(dir, 'still.png'), line = planScript(SCRIPTS[0].text)[0];
     writeFileSync(file, JSON.stringify({ version: 1, scenes: [{ ...line.options[0], caption: line.text, duration: 5 }] }));
     const r = await run(['--project', file, '--still', '2', '--scale', '0.25', '--out', out, '--strict']);
-    assert.equal(r.code, 0, r.err); assert.ok(existsSync(out)); assert.doesNotMatch(r.err, /sample content/);
+    assert.equal(r.code, 0, r.err); assert.ok(existsSync(out)); assert.doesNotMatch(r.err, /sample content/); assert.match(r.err, /note: Scene 1: the caption repeats/);
   });
   it('renders a 2-scene 9:16 project without audio', async () => {
     const pj = join(dir, 'p.json'), out = join(dir, 'p.mp4');

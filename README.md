@@ -279,6 +279,7 @@ engine/
   core.js       Stage: one style on one canvas; payload sanitizing; fonts; shared WebGL renderer
   three-kit.js  3D helpers: studio lighting, materials, rounded boxes, canvas textures, camera paths
   compose.js    Composer: multi-scene timeline, transitions, captions, sound cues; validateProject
+  captions.js   where captions go, so they never cover a scene's own words
   audio.js      procedural score + SFX via OfflineAudioContext; WAV encoding; live preview
   export.js     in-browser MP4 export (WebCodecs H.264/AAC + mp4-muxer, VP9 and WebM fallbacks)
 styles/<collection>/<id>.js   one style per file, registered in styles/<collection>/index.js

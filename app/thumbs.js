@@ -687,7 +687,7 @@ const LAYOUTS = [
 const LAYOUT_MAP = Object.fromEntries(LAYOUTS.map((l) => [l.id, l]));
 
 // ---------------------------------------------------------------- state
-const defaultStyle = () => STYLES.find((s) => s.featured) || STYLES[0] || null;
+const defaultStyle = () => getStyle('fluid-shader') || STYLES.find((s) => s.featured) || STYLES[0] || null;
 const posterT = (style) => (style ? clamp(style.poster ?? style.duration * 0.6, 0, style.duration) : 0);
 const DEFAULT_STATE = () => ({
   v: 1,
@@ -702,7 +702,7 @@ const DEFAULT_STATE = () => ({
   upper: true,
   textColor: '#ffffff',
   accent: '#ffd60a',
-  bg: { kind: STYLES.length ? 'style' : 'gradient', styleId: defaultStyle()?.id || null, t: null, gradient: 0, zoom: 1, panX: 0, panY: 0, dim: 0.12, punch: 0.35 },
+  bg: { kind: STYLES.length ? 'style' : 'gradient', styleId: defaultStyle()?.id || null, t: null, gradient: 0, zoom: 1, panX: 0, panY: 0, dim: 0.12, punch: 0.35, plain: true },
   edits: {},
   extras: { '16:9': [], '9:16': [] },
   feedTitle: '',
@@ -738,6 +738,8 @@ function sanitizeState(raw) {
   s.bg.gradient = Math.round(num(b.gradient, 0, GRADIENTS.length - 1, 0));
   s.bg.zoom = num(b.zoom, 1, 2, 1); s.bg.panX = num(b.panX, -1, 1, 0); s.bg.panY = num(b.panY, -1, 1, 0);
   s.bg.dim = num(b.dim, 0, 0.8, d.bg.dim); s.bg.punch = num(b.punch, 0, 1, d.bg.punch);
+  // work saved before this option existed keeps the look it was saved with
+  s.bg.plain = typeof b.plain === 'boolean' ? b.plain : !Object.keys(b).length;
   if (s.bg.kind === 'style' && !s.bg.styleId) s.bg.kind = 'gradient';
   const mods = (m) => {
     if (!m || typeof m !== 'object') return {};
@@ -968,6 +970,9 @@ const stageCanvas = document.createElement('canvas');
 const styleFrame = document.createElement('canvas');
 const gradCanvas = document.createElement('canvas');
 const stage = new Stage(stageCanvas, { aspect: '16:9', scale: 1 });
+// The same frame without the style's own words, kept only while those words are showing, to see where they are.
+const cleanStage = new Stage(document.createElement('canvas'), { aspect: '16:9', scale: 0.25, plain: true });
+let cleanKey = '', cleanSrc = null;
 let stageKey = '';
 let userImage = null; let userImageName = '';
 let lastRender = null;
@@ -977,7 +982,7 @@ let hoverId = null;
 const ui = {
   bgKind: $('#bgKind'), styleSel: $('#styleSel'), film: $('#film'), time: $('#time'), timeOut: $('#timeOut'),
   bestFrame: $('#bestFrame'), surprise: $('#surprise'), file: $('#file'), imgInfo: $('#imgInfo'), gradients: $('#gradients'),
-  dim: $('#dim'), dimOut: $('#dimOut'), punch: $('#punch'), punchOut: $('#punchOut'), punchField: $('#punchField'), zoom: $('#zoom'), zoomOut: $('#zoomOut'),
+  dim: $('#dim'), dimOut: $('#dimOut'), punch: $('#punch'), punchOut: $('#punchOut'), punchField: $('#punchField'), plain: $('#plain'), plainField: $('#plainField'), zoom: $('#zoom'), zoomOut: $('#zoomOut'),
   layouts: $('#layouts'), formatSeg: $('#formatSeg'), undo: $('#undoBtn'), redo: $('#redoBtn'), safe: $('#safeBtn'),
   busy: $('#busy'), dropOver: $('#dropOver'), stageWrap: $('#stageWrap'), canvasBox: $('#canvasBox'), checks: $('#checks'),
   headline: $('#headline'), headCount: $('#headCount'), headHint: $('#headHint'), tag: $('#tag'), tagField: $('#tagField'), tagLabel: $('#tagLabel'), tagHint: $('#tagHint'),
@@ -1049,9 +1054,9 @@ async function doBg() {
   if (state.bg.kind === 'image' && userImage) { bgSrc = { el: userImage, w: userImage.naturalWidth, h: userImage.naturalHeight }; return; }
   const style = currentStyle();
   if (state.bg.kind !== 'style' || !style) { bgSrc = paintGradient(W, H, state.bg.gradient); return; }
-  const key = `${style.id}|${fmt}|${JSON.stringify(bgPayload)}`;
+  const base = `${style.id}|${fmt}|${JSON.stringify(bgPayload)}`, key = `${base}|${state.bg.plain}`;
   if (stageKey !== key) {
-    setBusy(true);
+    setBusy(true); stage.plain = state.bg.plain;
     try { await stage.load(style, bgPayload, fmt); } catch (e) { console.warn('[thumbs] stage load failed', e); }
     stageKey = key; filmKey = '';
   }
@@ -1061,6 +1066,11 @@ async function doBg() {
   if (styleFrame.width !== stageCanvas.width || styleFrame.height !== stageCanvas.height) { styleFrame.width = stageCanvas.width; styleFrame.height = stageCanvas.height; }
   styleFrame.getContext('2d').drawImage(stageCanvas, 0, 0);
   bgSrc = { el: styleFrame, w: styleFrame.width, h: styleFrame.height };
+  cleanSrc = null;
+  if (!state.bg.plain) {
+    if (cleanKey !== base) { await cleanStage.load(style, bgPayload, fmt); cleanKey = base; }
+    cleanStage.render(styleT()); cleanSrc = { el: cleanStage.canvas, w: styleFrame.width, h: styleFrame.height };
+  }
 }
 
 // filmstrip of frames for the current style
@@ -1103,9 +1113,12 @@ function markFilm() {
 
 // ---------------------------------------------------------------- render loop
 let rafId = 0;
+let fontsShown = null;
 function requestRender() { if (!rafId) rafId = requestAnimationFrame(render); }
 function render() {
   rafId = 0;
+  const words = `${state.headline} ${state.sub} ${Object.values(state.tags).join(' ')}`, fonts = loadFonts(words);
+  if (fonts !== fontsShown) { fontsShown = fonts; fonts.then(() => { clearMeasureCaches(); requestRender(); }); } // letters such as Č come in their own files
   const { W, H } = FORMATS[state.format];
   for (const c of [view, comp]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
   cg.setTransform(1, 0, 0, 1, 0, 0);
@@ -1183,6 +1196,21 @@ function wordRects(gm, st) {
   });
   return out;
 }
+/** Share of the headline's word area where the background frame shows words of its own. */
+function frameTextBehind(res, fmt, data, aw, ah, k) {
+  const shown = bgSrc; bgSrc = cleanSrc;
+  ag.setTransform(k, 0, 0, k, 0, 0);
+  try { renderScene(ag, state, fmt, { baseOnly: true }); } finally { bgSrc = shown; ag.setTransform(1, 0, 0, 1, 0, 0); }
+  const clean = ag.getImageData(0, 0, aw, ah).data; let hit = 0, all = 0;
+  for (const it of res.drawOrder) {
+    if (it.type !== 'text' || it.plate) continue;
+    for (const r of wordRects(res.geo[it.id], state)) for (let y = Math.max(0, Math.floor(r.y * k)); y < Math.min(ah, (r.y + r.h) * k); y++) for (let x = Math.max(0, Math.floor(r.x * k)); x < Math.min(aw, (r.x + r.w) * k); x++) {
+      const i = (y * aw + x) * 4; all++;
+      if (Math.abs(data[i] - clean[i]) + Math.abs(data[i + 1] - clean[i + 1]) + Math.abs(data[i + 2] - clean[i + 2]) > 60) hit++;
+    }
+  }
+  return all ? hit / all : 0;
+}
 function analyze() {
   const fmt = state.format; const { W, H } = FORMATS[fmt]; const k = 0.25;
   const aw = Math.round(W * k), ah = Math.round(H * k);
@@ -1233,6 +1261,12 @@ function analyze() {
     else if (strongEdge) checks.push({ level: 'warn', text: `Contrast ${txt}, outline carries it`, tip: `${worst.label} nearly matches the background; only the outline separates it, which gets fragile at small sizes.`, fix: 'contrast' });
     else checks.push({ level: 'bad', text: `Low contrast ${txt}`, tip: `${worst.label} is hard to read on this background. Add an outline, darken the frame or change the text color.`, fix: 'contrast' });
   }
+  // the frame's own words behind the thumbnail's words
+  if (state.bg.kind === 'style') {
+    const behind = cleanSrc ? frameTextBehind(res, fmt, data, aw, ah, k) : 0;
+    if (behind > 0.04) checks.push({ level: 'bad', text: 'Headline sits on frame text', tip: 'The background frame has its own words behind your headline, so both are hard to read.', fix: 'plain' });
+    else checks.push({ level: 'ok', text: 'No text behind headline', tip: state.bg.plain ? 'The background frame is drawn without its own words.' : 'The frame\u2019s own words stay clear of your headline.' });
+  }
   // overlay collisions
   const zones = zonesFor(fmt);
   const hitZone = [];
@@ -1260,7 +1294,7 @@ function renderChecks() {
   ui.checks.replaceChildren(...checks.map((c) => {
     const chip = el('span', { class: `th-chk is-${c.level}`, title: c.tip }, icon(c.level), el('span', { text: c.text }));
     if (!c.fix || c.fix === 'shorten') return chip;
-    const btn = el('button', { type: 'button', class: 'th-chk-fix', text: c.fix === 'zone' ? 'Move clear' : 'Auto-fix' });
+    const btn = el('button', { type: 'button', class: 'th-chk-fix', text: { zone: 'Move clear', plain: 'Hide frame text' }[c.fix] || 'Auto-fix' });
     btn.addEventListener('click', () => applyFix(c));
     return el('span', { class: 'th-chk-group' }, chip, btn);
   }));
@@ -1278,6 +1312,8 @@ function applyFix(c) {
       state.textColor = '#ffffff'; state.outline = Math.max(state.outline, 0.7); if (state.fx === 'clean') state.fx = 'outline';
       toast('Switched the text to white with a heavy outline.');
     }
+  } else if (c.fix === 'plain') {
+    state.bg.plain = true; refreshBg(); toast('The background frame now shows without its own words.');
   } else if (c.fix === 'zone') {
     const { it, z, b } = c.data; const m = ensureMods(it.id);
     const up = b.y + b.h - z.y + 16, left = b.x + b.w - z.x + 16;
@@ -1893,6 +1929,7 @@ rangeBind(ui.punch, ui.punchOut, () => state.bg.punch, (v) => { state.bg.punch =
 rangeBind(ui.zoom, ui.zoomOut, () => state.bg.zoom, (v) => { state.bg.zoom = v; }, (v) => `${Math.round(v * 100)}%`);
 rangeBind(ui.outline, ui.outlineOut, () => state.outline, (v) => { state.outline = v; }, (v) => `${Math.round(v * 100)}%`);
 if (!FILTER_OK) ui.punchField.hidden = true;
+ui.plain.addEventListener('change', () => { state.bg.plain = ui.plain.checked; refreshBg(); commit(); });
 
 ui.formatSeg.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-format]'); if (!b || state.format === b.dataset.format) return;
@@ -1928,6 +1965,7 @@ function syncUI() {
   if (!userImage) ui.imgInfo.textContent = st.bg.kind === 'image' ? 'Uploaded images are not saved between visits. Choose one to continue.' : '';
   ui.dim.value = String(st.bg.dim); ui.dimOut.textContent = `${Math.round(st.bg.dim * 100)}%`;
   ui.punch.value = String(st.bg.punch); ui.punchOut.textContent = `${Math.round(st.bg.punch * 100)}%`;
+  ui.plain.checked = st.bg.plain; ui.plainField.hidden = st.bg.kind !== 'style';
   ui.zoom.value = String(st.bg.zoom); ui.zoomOut.textContent = `${Math.round(st.bg.zoom * 100)}%`;
   for (const inp of ui.layouts.querySelectorAll('input')) inp.checked = inp.value === st.layout;
   segSet(ui.formatSeg, 'format', st.format);
