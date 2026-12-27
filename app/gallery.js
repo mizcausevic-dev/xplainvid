@@ -468,7 +468,7 @@ class Player {
     await this.comp.load(project, { at }); await this.comp.ensure(at); if (tok !== this.tok) return false;
     this.loop.seek(at); if (this.sound) this.preparing = this._prepare(); return true;
   }
-  async _prepare() { const tok = this.tok; try { this.audio.muted = true; await this.audio.prepare(this.comp.soundtrackOptions()); } catch (err) { console.warn('[xplainvid] audio prepare failed', err); return; } if (tok === this.tok && this.sound) { this.audio.muted = false; if (this.loop.playing) this.audio.play(this.loop.t); } }
+  async _prepare() { const tok = this.tok; if (!this.audio) return; try { this.audio.muted = true; await this.audio.prepare(this.comp.soundtrackOptions()); } catch (err) { console.warn('[xplainvid] audio prepare failed', err); return; } if (tok === this.tok && this.sound) { this.audio.muted = false; if (this.loop.playing) this.audio.play(this.loop.t); } }
   async setSound(on) {
     if (on) { this.audio ||= await openAudioPreview(); if (!this.audio) return false; this.sound = true; if (this.comp.timeline.length) this.preparing = this._prepare(); } else { this.sound = false; if (this.audio) this.audio.muted = true; }
     return true;
@@ -476,7 +476,9 @@ class Player {
   play() { this.loop.play(); if (this.sound && !this.audio.muted && !this.audio.playing) this.audio.play(this.loop.t); }
   pause() { this.loop.pause(); this.audio?.stop(); }
   seek(tt) { this.last = tt; this.loop.seek(tt); if (this.audio?.playing) this.audio.play(tt); }
-  dispose() { this.tok++; this.pause(); this.comp.dispose(); }
+  /** Drop a load that is still going, so it cannot start playing later. */
+  cancel() { this.tok++; this.pause(); }
+  dispose() { this.cancel(); this.comp.dispose(); this.audio?.dispose(); this.audio = null; this.sound = false; }
 }
 const canvasScale = (canvas, W, max = 0.75) => Math.round(clamp(((canvas.getBoundingClientRect().width || 720) * Math.min(2, devicePixelRatio || 1)) / W, 0.3, max) * 20) / 20;
 
@@ -507,9 +509,10 @@ async function heroGo(index, focus = false) {
 }
 /** Read the box, say what was found, and show it. */
 async function readNotes() {
+  const read = hero.read = (hero.read || 0) + 1; // a newer edit makes this one stop
   const text = $('hero-notes').value, own = text.trim() !== HERO_NOTES.trim(), { release, plan } = planRelease(text);
   $('hero-tag').hidden = own; $('hero-clear').hidden = !text;
-  if (!plan.length) { $('hero-status').textContent = t(text.trim() ? 'hero.nothing' : 'hero.empty'); hero.loaded = false; syncHero(); return; }
+  if (!plan.length) { $('hero-status').textContent = t(text.trim() ? 'hero.nothing' : 'hero.empty'); hero.player.cancel(); hero.loaded = false; syncHero(); return; }
   const title = [release.name, release.version].filter(Boolean).join(' ') || t('hero.untitled');
   hero.project = validateProject({ version: 1, title, scenes: scenesFromPlan(plan) }).project;
   const secs = Math.round(hero.project.scenes.reduce((a, x) => a + x.duration, 0));
@@ -521,8 +524,9 @@ async function readNotes() {
     el('span', { class: 'tab-name', text: l.text.replace(/\s+/g, ' ').slice(0, 60) }), el('span', { class: 'tab-bar', 'aria-hidden': 'true' })));
   $('hero-tabs').replaceChildren(...hero.tabs);
   // Behind an open preview nobody sees the hero, and drawing it there holds up the page: wait for the close.
-  await null; if (M.open) { hero.later = true; return; }
+  await null; if (read !== hero.read) return; if (M.open) { hero.later = true; return; }
   try { if (!(await hero.player.load(hero.project, hero.want ? 0 : posterTime(hero.project)))) return; } catch (err) { console.warn('[xplainvid] hero preview failed', err); return; }
+  if (read !== hero.read) return;
   hero.loaded = true; $('hero-frame').classList.add('is-ready'); syncHero();
 }
 function buildHero() {
@@ -559,7 +563,7 @@ function buildHero() {
 const show = { id: '', player: null };
 function stopShow() {
   if (!show.id) return; const li = document.querySelector(`.show[data-id="${show.id}"]`);
-  show.player?.dispose(); show.player?.audio?.stop(); show.player = null; show.id = ''; li.classList.remove('is-live', 'is-busy'); li.querySelector('canvas').remove(); syncShow(li); syncHero();
+  show.player?.dispose(); show.player = null; show.id = ''; li.classList.remove('is-live', 'is-busy'); li.querySelector('canvas').remove(); syncShow(li); syncHero();
 }
 function syncShow(li) { const on = show.id === li.dataset.id, b = li.querySelector('.show-play'); b.classList.toggle('is-paused', !on); b.querySelector('span').textContent = t(on ? 'show.stop' : 'show.play'); b.setAttribute('aria-pressed', String(on)); }
 async function playShow(sample, li) {
@@ -569,7 +573,7 @@ async function playShow(sample, li) {
   li.querySelector('.show-media').append(canvas);
   const player = show.player = new Player(canvas, { scale: canvasScale(canvas, W), onLoop: () => stopShow() });
   try {
-    await player.setSound(true); if (show.player !== player || !(await player.load(sample.project))) return; // sound opens inside the click, or the browser will not allow it
+    await player.setSound(true); if (show.player !== player) { player.dispose(); return; } if (!(await player.load(sample.project))) return; // sound opens inside the click, or the browser will not allow it
     await player.preparing; if (show.player !== player) return;
     li.classList.remove('is-busy'); li.classList.add('is-live'); player.play(); track('sample_played', { sample: sample.id });
   } catch (err) { console.warn('[xplainvid] sample failed', err); if (show.player === player) stopShow(); }

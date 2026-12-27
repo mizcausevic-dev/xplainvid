@@ -859,12 +859,25 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
   });
   it('home page: finished videos play one at a time and open in Studio, and the library starts with eight', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } }), errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => { const A = window.AudioContext; window.sounds = []; window.AudioContext = class extends A { constructor(...x) { super(...x); window.sounds.push(this); } }; });
     await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.card:not([hidden])');
     assert.equal(await page.locator('.card:not([hidden])').count(), 8); assert.ok(await page.evaluate(() => document.documentElement.scrollHeight) < 11000, 'the phone page stays short'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     for (const id of ['launch', 'fix']) { await page.click(`.show[data-id="${id}"] .show-play`); await page.waitForSelector(`.show[data-id="${id}"].is-live`); assert.equal(await page.locator('.show canvas').count(), 1); }
     await page.click('.show[data-id="fix"] .show-play'); assert.equal(await page.locator('.show canvas').count(), 0);
+    await page.waitForFunction(() => window.sounds.length >= 2 && window.sounds.every((c) => c.state === 'closed'), null, { timeout: 5000 }); // browsers allow only a few open audio contexts
     await page.click('#show-all-btn'); assert.equal(await page.locator('.card:not([hidden])').count(), STYLES.length); assert.equal(await page.isVisible('#show-all'), false);
     await page.click('.show[data-id="privacy"] a'); await page.waitForFunction(() => window.XVStudio?.ready); assert.equal(await page.inputValue('#doc-title'), 'What stays on your device'); assert.deepEqual(errors, []); await page.close();
+  });
+  it('home page: clearing the notes while their video still loads leaves the hero stopped', async () => {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 } }); await page.goto(`${srv.url}/index.html`); await page.waitForSelector('#hero-frame.is-ready');
+    await page.evaluate(() => { // clear at the moment the new notes have been read and their scenes start to load
+      const box = document.getElementById('hero-notes'), tabs = document.getElementById('hero-tabs');
+      window.cleared = new Promise((done) => new MutationObserver((_, o) => { o.disconnect(); document.getElementById('hero-clear').click(); done(); }).observe(tabs, { childList: true }));
+      box.value = '# Zed 2.0\n- Dark mode\n- Faster search'; box.dispatchEvent(new Event('input'));
+    });
+    await page.evaluate(() => window.cleared); await page.waitForTimeout(1500);
+    const at = () => page.evaluate(() => document.getElementById('hero-progress').style.transform), was = await at(); await page.waitForTimeout(700);
+    assert.equal(await at(), was); assert.equal(await page.inputValue('#hero-notes'), ''); await page.close();
   });
   it('job presets open the right project in Studio', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
