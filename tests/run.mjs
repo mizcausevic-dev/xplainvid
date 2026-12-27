@@ -12,7 +12,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -499,6 +499,16 @@ describe('tools/render.mjs (CLI)', () => {
       assert.equal(cliCommand(s.id), `node tools/render.mjs --style ${s.id} --out ${s.id}.mp4`);
     }
   });
+  it('every text key used in the page or the gallery code exists, and a missing one is never shown', async () => {
+    const { STRINGS, t } = await import('../app/i18n.js');
+    const html = readFileSync(join(ROOT, 'index.html'), 'utf8'), js = readFileSync(join(ROOT, 'app/gallery.js'), 'utf8');
+    const used = new Set([...html.matchAll(/data-i18n(?:-\w+)?="([^"]+)"/g), ...js.matchAll(/\bt\('([\w.-]+)'/g)].map((m) => m[1]));
+    assert.ok(used.size > 100, `${used.size} keys found`);
+    assert.deepEqual([...used].filter((k) => !(k in STRINGS.en)), []);
+    const warn = console.warn; let said = ''; console.warn = (m) => { said += m; };
+    try { assert.equal(t('no.such.key', { n: 1 }), ''); } finally { console.warn = warn; }
+    assert.match(said, /no\.such\.key/);
+  });
   it('every language has every gallery string', async () => {
     const { STRINGS } = await import('../app/i18n.js');
     const keys = Object.keys(STRINGS.en).sort();
@@ -648,6 +658,33 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     await page.click('#hero-sound'); await page.waitForSelector('#hero-sound[aria-pressed="true"]');
     await page.click('#hero-sound'); await page.waitForSelector('#hero-sound[aria-pressed="false"]');
     await page.close();
+  });
+  it('returning visitors get the new release, not a mix of old and new files', async () => {
+    // a copy of the site on a host that, like GitHub Pages, lets the browser keep scripts for ten minutes
+    const site = mkdtempSync(join(tmpdir(), 'xv-site-'));
+    for (const f of ['app', 'engine', 'styles', 'vendor', 'tools', 'posters', 'library', 'README.md', 'llms.txt', 'sitemap.xml', 'logo.svg', 'index.html', 'studio.html', 'thumbs.html', 'player.html', 'render.html']) cpSync(join(ROOT, f), join(site, f), { recursive: true });
+    const asked = [], TYPE = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp: 'image/webp', woff2: 'font/woff2' };
+    const host = http.createServer((req, res) => {
+      const path = new URL(req.url, 'http://x').pathname.slice(1) || 'index.html', ext = path.split('.').pop(), file = join(site, path); asked.push(req.url);
+      if (!existsSync(file)) { res.writeHead(404).end(); return; }
+      res.writeHead(200, { 'content-type': TYPE[ext] || 'text/plain', 'cache-control': ext === 'html' ? 'no-cache' : 'max-age=600' }); res.end(readFileSync(file));
+    });
+    await new Promise((ok) => host.listen(0, '127.0.0.1', ok));
+    const page = await browser.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    const label = async () => { await page.goto(`http://127.0.0.1:${host.address().port}/index.html`); await page.waitForSelector('.card[data-id]'); return (await page.locator('#act-export').textContent()).trim(); };
+    const release = (from, to) => { const f = join(site, 'app/i18n.js'), s = readFileSync(f, 'utf8'); assert.ok(s.includes(from)); writeFileSync(f, s.replace(from, to)); };
+    const stamp = () => assert.equal(spawnSync(process.execPath, [join(site, 'tools/catalog.mjs')], { encoding: 'utf8' }).status, 0);
+    try {
+      assert.equal(await label(), 'Export MP4');
+      assert.deepEqual(asked.filter((u) => /\.(m?js|css)/.test(u) && !/\?v=[0-9a-f]{8}$/.test(u)), [], 'every script and stylesheet is versioned');
+      release("'act.export': 'Export MP4'", "'act.export': 'Save the video'");
+      assert.equal(await label(), 'Export MP4', 'without new versions the browser keeps its old copy: this is the fault being fixed');
+      stamp();
+      assert.equal(await label(), 'Save the video');
+      const code = asked.filter((u) => /\.(m?js|css)/.test(u)), twice = code.map((u) => u.replace(/\?.*/, '')).filter((f, i, all) => all.indexOf(f) !== i);
+      assert.deepEqual(twice, ['/app/i18n.js'], 'only the changed file is downloaded again');
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); host.close(); rmSync(site, { recursive: true, force: true }); }
   });
   it('the export notice shows only when the browser cannot encode', async () => {
     for (const [strip, re] of [[[], null], [['VideoEncoder'], /not export MP4/], [['AudioEncoder'], /without the soundtrack/]]) {

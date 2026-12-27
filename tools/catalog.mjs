@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Regenerates everything derived from the style registry: the README.md catalog (between <!-- catalog:start --> and
 // <!-- catalog:end -->), llms.txt (the catalog for AI agents, https://llmstxt.org), sitemap.xml and the
-// static style pages in library/ (tools/style-pages.mjs).
+// static style pages in library/ (tools/style-pages.mjs). Also refreshes the file versions in every page
+// (tools/version-pages.mjs), so run it after changing any script or stylesheet.
 //   node tools/catalog.mjs          rewrite the files
 //   node tools/catalog.mjs --check  exit 1 if any of them is out of date (for CI)
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stylePages } from './style-pages.mjs';
+import { versioner } from './version-pages.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const README = join(ROOT, 'README.md');
@@ -67,12 +69,14 @@ ${['', 'studio.html', 'thumbs.html', 'library/', ...STYLES.map((s) => `library/$
 `;
 
 const pages = stylePages({ STYLES, COLLECTIONS, site: SITE, repo: REPO, posterSize: POSTER });
-const files = [['README.md', next], ['llms.txt', llms.join('\n')], ['sitemap.xml', sitemap], ...pages];
 const current = (f) => (existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f), 'utf8') : null);
+const versionPage = versioner(ROOT);
+const APP_PAGES = ['index.html', 'studio.html', 'thumbs.html', 'player.html', 'render.html'];
+const files = [['README.md', next], ['llms.txt', llms.join('\n')], ['sitemap.xml', sitemap], ...[...APP_PAGES.map((f) => [f, current(f)]), ...pages].map(([f, body]) => [f, versionPage(f, body)])];
 const stale = files.filter(([f, body]) => current(f) !== body);
 if (process.argv.includes('--check')) {
   if (stale.length) { console.error(`${stale.map(([f]) => f).join(', ')} out of date. Run: node tools/catalog.mjs`); process.exit(1); }
-  console.log(`README.md catalog, llms.txt, sitemap.xml and library/ are up to date (${STYLES.length} styles).`);
+  console.log(`README.md catalog, llms.txt, sitemap.xml, library/ and file versions are up to date (${STYLES.length} styles).`);
 } else {
   for (const [f, body] of stale) { mkdirSync(dirname(join(ROOT, f)), { recursive: true }); writeFileSync(join(ROOT, f), body); }
   console.log(`${stale.length ? `Updated ${stale.map(([f]) => f).join(', ')}` : 'Already up to date'}: ${STYLES.length} styles.`);

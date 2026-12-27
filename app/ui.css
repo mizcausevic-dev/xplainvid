@@ -1,5 +1,4 @@
 /* XplainVid shared design tokens + primitives. Page-specific CSS lives in app/<page>.css. */
-@import url('../vendor/fonts/fonts.css');
 :root {
   --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Manrope", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
