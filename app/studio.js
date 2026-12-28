@@ -130,9 +130,9 @@ function trackEdit(style) { if (!editedStyles.has(style)) { editedStyles.add(sty
 // ------------------------------------------------------------------------------------------------ change propagation
 let saveState = 'saved';
 const save = debounce(() => {
-  const json = JSON.stringify(project), had = drafts.list().length, ok = drafts.save(draftId, project, json === untouched);
+  const json = JSON.stringify(project), ids = () => drafts.list().map((d) => d.id).join(), had = ids(), ok = drafts.save(draftId, project, json === untouched);
   saveState = ok ? 'saved' : 'error'; updateSaveState();
-  if (drafts.list().length !== had) renderEarlier();
+  if (ids() !== had) renderEarlier();
 }, 500);
 /** Write the last half second of edits now, before another project or another page takes over. */
 function savePending() { if (saveState === 'saving') save.flush(); }
@@ -1128,9 +1128,9 @@ function newProject() {
 let openOnStart = '';
 function loadInitial() {
   let restored = null;
-  const raw = store.get(PROJECT_KEY); draftId = drafts.meta().id; if (raw && drafts.meta().untouched) untouched = raw;
+  const raw = store.get(PROJECT_KEY); draftId = drafts.meta().id; 
   if (raw) { const v = validateProject(raw); if (v.project.scenes.length || v.ok) restored = v.project; }
-  project = restored || emptyProject();
+  project = restored || emptyProject(); if (raw && drafts.meta().untouched) untouched = JSON.stringify(project);
   // deep links: #project=<b64>  or  #style=<id>&p=<b64>&aspect=<a>
   const q = new URLSearchParams(location.hash.slice(1));
   let imported = null;

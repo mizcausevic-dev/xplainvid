@@ -357,7 +357,11 @@ describe('earlier projects', () => {
   it('when there is no room, nothing is lost: the oldest make way, and the last one is never written over', () => {
     const s = memory(2000), d = createDrafts(s); for (const x of ['a', 'b', 'c', 'e']) d.save(x, film(x, 500)); assert.ok(titles(d).length >= 2 && titles(d)[0] === 'c' && !titles(d).includes('a'));
     const tiny = memory(900), t = createDrafts(tiny); assert.ok(t.save('a', film('mine', 500))); assert.equal(t.save('b', film('theirs', 100)), false); assert.equal(JSON.parse(tiny.get(PROJECT_KEY)).title, 'mine');
-    for (const bad of ['null', '{', '[1,{"id":3}]']) { const b = memory(); b.set('xv.studio.earlier.v1', bad); b.set('xv.studio.draft.v1', bad); assert.deepEqual(createDrafts(b).list(), []); assert.ok(createDrafts(b).save('z', film('z'))); }
+    for (let room = 300; room < 1500; room += 7) { // whatever the room, every project that was saved is still somewhere after a refusal and a second try
+      const q = memory(room), e = createDrafts(q), have = () => [JSON.parse(q.get(PROJECT_KEY) || '{}').title, ...titles(e)]; if (!e.save('a', film('mine', 200))) continue;
+      for (let i = 0; i < 2; i++) { e.save('a-much-longer-draft-id', film('new', 0)); assert.ok(have().includes('mine'), `${room} characters of room, try ${i + 1}`); }
+    }
+    for (const bad of ['null', '{', '[1,{"id":3}]']) { const b = memory(); b.set('xv.studio.earlier.v1', bad); b.set(PROJECT_KEY, bad); assert.deepEqual(createDrafts(b).list(), []); assert.ok(createDrafts(b).save('z', film('z'))); }
   });
 });
 
@@ -962,9 +966,11 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     const names = () => page.locator('.earlier-text b').allTextContents(); assert.deepEqual(await names(), ['Borealis 1.2', 'Client A final', 'Client B']);
     await page.getByRole('tab', { name: 'Project' }).click(); await page.locator('.earlier-row', { hasText: 'Client A final' }).getByRole('button', { name: /^Open/ }).click(); await now('Client A final'); assert.equal((await page.evaluate(() => window.XVStudio.project.brand)).font, 'round');
     assert.deepEqual(await names(), ['Borealis 1.2', 'Client B']); const del = page.locator('.earlier-row', { hasText: 'Client B' }).getByRole('button', { name: /^Delete/ }); await del.click(); assert.equal((await names()).length, 2, 'one press asks first'); await del.click(); assert.deepEqual(await names(), ['Borealis 1.2']);
+    // a full list changes without getting longer, and the pane has to follow
+    for (let i = 1; i <= 10; i++) { await file(film(`Film ${i}`)); await now(`Film ${i}`); } await page.waitForTimeout(700); assert.deepEqual((await names()).slice(0, 2), ['Film 9', 'Film 8']); assert.equal((await names()).length, 8); for (let i = 0; i < 10; i++) await page.click('#btn-undo'); await now('Client A final'); await page.waitForTimeout(700); await page.evaluate(() => localStorage.removeItem('xv.studio.earlier.v1'));
     // two tabs: the older tab keeps editing its own project, and neither one is lost
     const two = await ctx.newPage(); await two.goto(`${srv.url}/studio.html#project=${encodePayload(film('Second tab'))}`); await two.waitForFunction(() => document.body.classList.contains('is-ready')); await two.fill('#doc-title', 'Second tab, edited'); await two.waitForTimeout(700);
-    await page.fill('#doc-title', 'Client A v2'); await page.waitForTimeout(700); await open(''); assert.equal(await title(), 'Client A v2'); assert.deepEqual(await names(), ['Second tab, edited', 'Borealis 1.2']);
+    await page.fill('#doc-title', 'Client A v2'); await page.waitForTimeout(700); await open(''); assert.equal(await title(), 'Client A v2'); assert.deepEqual(await names(), ['Second tab, edited']);
     assert.deepEqual(errors, []); await ctx.close();
   });
   it('home page: clearing the notes takes the old name, scenes and JSON with it, and typing brings a new video', async () => {
