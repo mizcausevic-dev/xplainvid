@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Your own voice on release videos
+Add your ElevenLabs key and voice, and the GitHub Action reads the captions aloud.
+
+### Also in this version
+- `--voice` adds a recording to any video made from the command line
+- The GitHub Action makes one shape per job, so it finishes well within its time limit
+- Finished videos are checked for size, length, picture and sound
+
 ## 1.1.0
 
 Release notes in, launch video out.

@@ -25,7 +25,7 @@ const EXIT = { OK: 0, FAIL: 1, INPUT: 2, DEP: 3, INT: 130 };
 class CliError extends Error { constructor(msg, code = EXIT.INPUT) { super(msg); this.code = code; } }
 
 // ------------------------------------------------------------------ args
-const VALUE_OPTS = ['style', 'payload', 'payload-file', 'aspect', 'duration', 'project', 'out', 'fps', 'scale', 'crf', 'preset', 'frames-only', 'describe', 'workers', 'mood', 'title', 'caption', 'captions', 'still', 'ffmpeg', 'collection', 'audio-bitrate'];
+const VALUE_OPTS = ['style', 'payload', 'payload-file', 'aspect', 'duration', 'project', 'out', 'fps', 'scale', 'crf', 'preset', 'frames-only', 'describe', 'workers', 'mood', 'title', 'caption', 'captions', 'still', 'ffmpeg', 'collection', 'audio-bitrate', 'voice'];
 const BOOL_OPTS = ['list', 'json', 'no-audio', 'help', 'verbose', 'quiet', 'strict', 'no-verify'];
 
 function parseArgs(argv) {
@@ -77,6 +77,7 @@ Output
   --preset <x264>        ultrafast..veryslow (default medium)
   --workers <n>          parallel browsers (default: auto)
   --no-audio             skip the procedural soundtrack
+  --voice <file>         mix in a voice-over that starts with the video (any audio file ffmpeg reads); the music steps back under it
   --frames-only <dir>    write PNG frames (+ soundtrack.wav, project.json) instead of an MP4; no ffmpeg needed
   --still <seconds>      render a single PNG frame (to --out, default out/<name>-<t>s.png)
   --strict               fail on warnings: sample content left in a scene, skipped scenes, unknown values
@@ -110,6 +111,12 @@ function readJsonFile(file, what, max = 2_000_000) {
 function parseJson(text, what) {
   try { return JSON.parse(text); }
   catch (e) { throw new CliError(`${what} is not valid JSON: ${e.message}`); }
+}
+/** Any audio file as a mono 48 kHz WAV, cut to the length of the video. */
+function readVoice(bin, file, seconds) {
+  const r = spawnSync(bin, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', resolve(file), '-map', '0:a:0', '-t', String(seconds), '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'], { maxBuffer: 1e9 });
+  if (r.error || r.status || r.stdout.length < 100) throw new CliError(`The voice-over could not be read: ${file}`);
+  return r.stdout;
 }
 function which(bin) {
   const r = spawnSync(bin, ['-version'], { stdio: 'ignore' });
@@ -250,6 +257,8 @@ async function main() {
   const framesDir = o['frames-only'] ? resolve(o['frames-only']) : null;
   const wantAudio = !o['no-audio'] && still === null;
   const name = slug(project.title);
+  if (o.voice !== undefined && !(existsSync(o.voice) && statSync(o.voice).isFile())) throw new CliError(`Voice-over file not found: ${o.voice}`);
+  if (o.voice !== undefined && o['no-audio']) throw new CliError('Use either --voice or --no-audio, not both.');
   const ffmpeg = o.ffmpeg || process.env.FFMPEG || 'ffmpeg';
 
   let out;
@@ -301,7 +310,7 @@ async function main() {
     if (wantAudio) {
       const ta = performance.now();
       if (!quiet) process.stderr.write(`Soundtrack: ${info.mood} mood, ${info.duration.toFixed(2)} s...`);
-      const wav = await session.soundtrack(pages[0]);
+      const wav = await session.soundtrack(pages[0], o.voice === undefined ? null : readVoice(ffmpeg, o.voice, info.duration));
       if (framesDir) { mkdirSync(framesDir, { recursive: true }); wavPath = join(framesDir, 'soundtrack.wav'); }
       else { tmp = mkdtempSync(join(tmpdir(), 'xplainvid-')); wavPath = join(tmp, 'soundtrack.wav'); }
       writeFileSync(wavPath, wav);

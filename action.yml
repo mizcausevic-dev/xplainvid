@@ -1,5 +1,6 @@
 # Turn release notes into launch videos: 16:9, 9:16 and 1:1 MP4, a thumbnail and an .srt, uploaded as a workflow artifact.
-# Needs no token and no secrets. It only reads the notes you pass in and uploads files to the run it is part of.
+# Needs no token and no secrets, unless you want a voice-over: that takes your own ElevenLabs key. It only reads the notes
+# you pass in and uploads files to the run it is part of.
 # See .github/workflows/release-video.yml for a complete workflow.
 name: XplainVid release video
 description: Renders launch videos from release notes and uploads them as an artifact.
@@ -33,6 +34,15 @@ inputs:
   shapes:
     description: Which videos to make, separated by commas. One shape per job is faster, see .github/workflows/release-video.yml.
     default: '16:9,9:16,1:1'
+  voice-id:
+    description: Read the captions aloud with this ElevenLabs voice. Needs elevenlabs-api-key too. The captions are sent to ElevenLabs.
+    default: ''
+  elevenlabs-api-key:
+    description: Your ElevenLabs key, from a repository secret. Without it the videos have music only.
+    default: ''
+  say:
+    description: How to say names that are spelled in an unusual way, for example "Acme=Ack me, SQL=sequel".
+    default: ''
   scale:
     description: 1 renders 1080p, 2 renders 4K.
     default: '1'
@@ -73,6 +83,9 @@ runs:
         PRERELEASE: ${{ inputs.prerelease }}
         SHAPES: ${{ inputs.shapes }}
         SCALE: ${{ inputs.scale }}
+        VOICE_ID: ${{ inputs.voice-id }}
+        SAY: ${{ inputs.say }}
+        ELEVENLABS_API_KEY: ${{ inputs.elevenlabs-api-key }}
         ACTION_DIR: ${{ github.action_path }}
         OUT: ${{ runner.temp }}/xplainvid-release
       run: |
@@ -81,6 +94,8 @@ runs:
         [ -n "$TAG" ] && args+=(--tag "$TAG")
         [ -n "$BRAND" ] && args+=(--brand "$BRAND")
         [ -n "$CTA" ] && args+=(--cta "$CTA")
+        [ -n "$VOICE_ID" ] && args+=(--voice-id "$VOICE_ID")
+        [ -n "$SAY" ] && args+=(--say "$SAY")
         [ "$PRERELEASE" = true ] && args+=(--prerelease)
         printf '%s' "$NOTES" | node "$ACTION_DIR/tools/release.mjs" "${args[@]}"
 

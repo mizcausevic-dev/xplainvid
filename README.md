@@ -97,6 +97,8 @@ The same from the command line:
 ```bash
 node tools/release.mjs --notes CHANGELOG.md --name "Your product" --url yourproduct.com --out-dir out/release --strict
 node tools/release.mjs --notes notes.md --brand brand-kit.json --plan      # only write project.json and captions.srt
+node tools/release.mjs --notes notes.md --voice-id <ElevenLabs voice ID>   # with a voice-over, needs ELEVENLABS_API_KEY
+node tools/render.mjs --project project.json --voice me.m4a                # with your own recording
 ```
 
 ### GitHub Action
@@ -130,12 +132,20 @@ jobs:
           prerelease: ${{ github.event.release.prerelease }}
           shapes: ${{ matrix.shape }}
           artifact-name: release-video-${{ matrix.name }}
+          # voice-id: ${{ vars.ELEVENLABS_VOICE_ID }}                  a voice-over, see below
+          # elevenlabs-api-key: ${{ secrets.ELEVENLABS_API_KEY }}
           # brand: .github/brandkit.json   needs a checkout step first, see .github/workflows/release-video.yml
 ```
 
 The video links to your brand kit's address or your repository, never to a link inside the notes. A pre-release, or notes that say beta,
-are not announced as a launch. It needs no token and no secrets. Notes reach the tool through an environment variable, never as part of a command. `--strict`
+are not announced as a launch. It needs no token and no secrets, unless you want a voice-over. Notes reach the tool through an environment variable, never as part of a command. `--strict`
 is always on: thin notes, an unreadable picture or leftover sample text stop the run instead of making a bad video.
+
+**Voice-over.** With your own ElevenLabs account the captions are read aloud, in a stock voice or your own. Save a key that may
+only use text to speech as the repository secret `ELEVENLABS_API_KEY`, save the voice ID as the repository variable
+`ELEVENLABS_VOICE_ID`, and turn on the two lines above. The captions are then sent to ElevenLabs, and each shape uses its own
+credits. A scene gets longer when its line needs the time. If the recording fails, you still get the videos with music only, and
+the run shows a warning. `say: "Acme=Ack me"` fixes the sound of a name.
 
 **How fast is it?** That depends on the machine. Studio shows the time after every export, and [BENCHMARK.md](BENCHMARK.md) has
 the method and the results so far.
@@ -351,7 +361,7 @@ engine/
   audio.js      procedural score + SFX via OfflineAudioContext; WAV encoding; live preview
   export.js     in-browser MP4 export (WebCodecs H.264/AAC + mp4-muxer, VP9 and WebM fallbacks)
 styles/<collection>/<id>.js   one style per file, registered in styles/<collection>/index.js
-tools/      serve.mjs, render.mjs, release.mjs, benchmark.mjs, posters.mjs, catalog.mjs, check-style.mjs, check-video.mjs, session.mjs
+tools/      serve.mjs, render.mjs, release.mjs, benchmark.mjs, posters.mjs, catalog.mjs, check-style.mjs, check-video.mjs, session.mjs, voice.mjs
 tests/      run.mjs (node:test, no dependencies)
 vendor/     three.js, mp4-muxer, fonts (self-hosted)
 ```
