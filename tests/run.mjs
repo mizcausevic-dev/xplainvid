@@ -908,6 +908,22 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     assert.equal(await page.evaluate(() => window.seen.filter((n) => n === 'props_edited').length), 1);
     await page.close();
   });
+  it('soundtrack: every mood sounds and repeats exactly; music and effects step back under a voice', async () => {
+    const page = await browser.newPage(); await page.goto(`${srv.url}/thumbs.html`);
+    const r = await page.evaluate(async () => {
+      const { MOODS, renderSoundtrack } = await import('/engine/audio.js'), sr = 24000, out = {};
+      const rms = (b, from, to) => { const d = b.getChannelData(0); let n = 0; for (let i = from * sr; i < to * sr; i++) n += d[i] * d[i]; return Math.sqrt(n / ((to - from) * sr)); };
+      const same = (x, y) => { const a = x.getChannelData(1), b = y.getChannelData(1); return a.length === b.length && a.every((v, i) => v === b[i]); };
+      const base = { duration: 12, seed: 7, sampleRate: sr, cues: [{ t: 6, id: 'glitch' }, { t: 6.6, id: 'glitch' }] }, bufs = [];
+      for (const mood of MOODS) { const [x, y] = await Promise.all([renderSoundtrack({ ...base, mood }), renderSoundtrack({ ...base, mood })]); out[mood] = { repeats: same(x, y), level: rms(x, 1, 10), unique: !bufs.some((b) => same(b, x)) }; bufs.push(x); }
+      // a "voice" from 5 s to 8 s that is measured but not heard: what is left is only what plays under it
+      const voice = new AudioBuffer({ length: 12 * sr, numberOfChannels: 1, sampleRate: sr }), d = voice.getChannelData(0); for (let i = 5 * sr; i < 8 * sr; i++) d[i] = 0.3 * Math.sin(i / 10);
+      const under = async (o) => { const [x, y] = await Promise.all([renderSoundtrack({ ...base, mood: 'groove', ...o }), renderSoundtrack({ ...base, mood: 'groove', ...o, voice, voiceGain: 0 })]); return 20 * Math.log10(rms(y, 5.5, 7.5) / rms(x, 5.5, 7.5)); };
+      return { out, music: await under({ cues: [] }), sfx: await under({ music: 0 }) };
+    });
+    for (const [mood, x] of Object.entries(r.out)) { assert.ok(x.repeats, `${mood} repeats`); assert.ok(x.unique, `${mood} is its own score`); assert.ok(x.level > 0.02, `${mood} level ${x.level}`); }
+    assert.ok(r.music < -6, `music under voice ${r.music} dB`); assert.ok(r.sfx < -4, `effects under voice ${r.sfx} dB`); await page.close();
+  });
   it('style page: poster, live player, shape switch, no errors at phone width', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } }); const errors = [];
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.message));

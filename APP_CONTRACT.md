@@ -16,7 +16,7 @@ and must work from any sub-path (GitHub Pages project sites): only relative URLs
 
 ### engine/audio.js (owner: studio agent)
 ```js
-export const MOODS = ['pulse','calm','tense','uplift','cinematic','playful','noir','epic'];
+export const MOODS = ['pulse','calm','tense','uplift','cinematic','playful','noir','epic','groove'];
 export const SFX_IDS = ['whoosh','pop','click','type','impact','riser','ding','glitch','cash','tick','swell','thud','shutter'];
 // Deterministic procedural soundtrack via OfflineAudioContext. Same inputs => same samples.
 export async function renderSoundtrack({ duration, mood = 'pulse', seed = 1, cues = [] /* [{t, id, gain?}] */,

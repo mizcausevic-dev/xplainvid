@@ -64,7 +64,7 @@ where precision, editability and repeatability matter more. That is what XplainV
 - **Real portrait layouts.** Every style designs 9:16 separately (stacked, larger type, platform-safe margins).
 - **Frame-exact export.** Export never screen-records: frame *i* is rendered at exactly *t = i / fps* in both the
   browser exporter and the CLI, so a draft and a 4K final are the same animation.
-- **Procedural, deterministic audio.** Eight moods (pulse, calm, tense, uplift, cinematic, playful, noir, epic)
+- **Procedural, deterministic audio.** Nine moods (pulse, calm, tense, uplift, cinematic, playful, noir, epic, groove)
   synthesized offline, thirteen sound effects cued by the styles, music ducking under SFX and voice-over.
 - **Composer.** Multi-scene timelines with six transitions (cut, fade, slide, wipe, zoom, whip) and three caption
   looks; short scenes play a style's arc faster, long scenes hold the final frame with a slow push-in.

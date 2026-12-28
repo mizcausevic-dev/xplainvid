@@ -63,7 +63,7 @@ Discover styles
 Render one style
   node tools/render.mjs --style terminal-launch --payload '{"title":"Ship it"}' --out out/ship.mp4
      --payload-file payload.json   --aspect 16:9|9:16|1:1   --duration <2..30 s>
-     --caption "Subtitle text"     --mood auto|pulse|calm|tense|uplift|cinematic|playful|noir|epic   --title "Video title"
+     --caption "Subtitle text"     --mood auto|pulse|calm|tense|uplift|cinematic|playful|noir|epic|groove   --title "Video title"
      --captions bold|minimal|karaoke|off   caption look (also works with --project)
 
 Render a multi-scene project (see APP_CONTRACT.md for the JSON format)

@@ -5,6 +5,8 @@ import { shorten, optionsFor, factList } from './script.js';
 import { INTENTS } from '../styles/intents.js';
 
 export const RELEASE_MAX = 60_000;
+/** Release videos open with this score unless the maker picks another. */
+export const RELEASE_MOOD = 'groove';
 const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const bare = (s) => squash(s).replace(/[\s.,;:!–—-]+$/u, '');
 const upFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);

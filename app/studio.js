@@ -7,7 +7,7 @@ import { AudioPreview, renderSoundtrack, MOODS, MOOD_INFO } from '../engine/audi
 import { captionPlan, repeatsScreen } from '../engine/captions.js';
 import { sampleFields, sampleReport, fieldState, contentFields, CAPTION_KEY } from '../engine/provenance.js';
 import { planScript, scenesFromPlan, shorten, aiPrompt, jsonFromReply } from '../engine/script.js';
-import { planRelease } from '../engine/release.js';
+import { planRelease, RELEASE_MOOD } from '../engine/release.js';
 import { applyBrand, brandScene, cleanBrand, logoPlace } from '../engine/brand.js';
 import { addImage, getImage, imageIds, packImages, unpackImages, remapImages } from '../engine/images.js';
 import { toSrt } from '../engine/srt.js';
@@ -730,7 +730,7 @@ function renderProjectPane() {
     field('Music mood', mood), moodHint,
     rangeField('Music volume', project.audio.music, 0, 1, (v) => commit((p) => { p.audio.music = v; }, { key: 'vol:music', scope: 'meta' })),
     rangeField('Sound effects', project.audio.sfx, 0, 1, (v) => commit((p) => { p.audio.sfx = v; }, { key: 'vol:sfx', scope: 'meta' })),
-    h('p', { class: 'hint', text: 'The score is synthesized from code and is identical on every render. Music ducks under sound effects and voice-over.' })));
+    h('p', { class: 'hint', text: 'The score is synthesized from code and is identical on every render. Music ducks under sound effects, and both duck under a voice-over.' })));
 
   // captions
   pane.append(group('Captions',
@@ -952,16 +952,16 @@ function buildFromReview() {
   if (SCRIPT.kind === 'release') {
     const kit = $('release-kit')?.checked && hasKit(BRAND.kit) ? BRAND.kit : null, r = SCRIPT.release;
     track('release_built', { source: 'studio' });
-    return addScenes(kit ? scenes.map((s) => brandScene(s, kit)) : scenes, [r.name, r.version].filter(Boolean).join(' ') || 'Release video', 'from your release notes', kit && cleanBrand(kit));
+    return addScenes(kit ? scenes.map((s) => brandScene(s, kit)) : scenes, [r.name, r.version].filter(Boolean).join(' ') || 'Release video', 'from your release notes', kit && cleanBrand(kit), RELEASE_MOOD);
   }
   addScenes(scenes, shorten(SCRIPT.plan[0].text, 60).text, 'from your script');
 }
-function addScenes(scenes, title, source, brand = null) {
+function addScenes(scenes, title, source, brand = null, mood = '') {
   const mode = new FormData($('script-form')).get('script-mode');
   const room = LIMITS.scenes - (mode === 'append' ? project.scenes.length : 0);
   const add = scenes.slice(0, Math.max(0, room));
   if (!add.length) return toast(`A project can have up to ${LIMITS.scenes} scenes.`);
-  commit((p) => { if (brand) p.brand = brand; if (mode === 'append') { if (p.scenes.length) add[0].transition = 'fade'; p.scenes.push(...add); } else { p.scenes = add; if (p.title === 'Untitled video' || !p.title.trim()) p.title = title; } }, { scope: 'all' });
+  commit((p) => { if (brand) p.brand = brand; if (mood && p.audio.mood === 'auto' && (mode !== 'append' || !p.scenes.length)) p.audio.mood = mood; if (mode === 'append') { if (p.scenes.length) add[0].transition = 'fade'; p.scenes.push(...add); } else { p.scenes = add; if (p.title === 'Untitled video' || !p.title.trim()) p.title = title; } }, { scope: 'all' });
   sel = mode === 'append' ? project.scenes.length - add.length : 0;
   changed('all'); seek(sceneLocalPoster(sel), { keepPlaying: false });
   $('dlg-script').close();

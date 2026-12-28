@@ -8,7 +8,7 @@ import { Stage, Loop, encodePayload, decodePayload, resolvePayload, ASPECTS, isA
 import { initI18n, t, tn, applyI18n, setLang, getLang, onLangChange, LANGS } from './i18n.js';
 import { cliCommand, projectJson } from './recipes.js';
 import { validateProject, posterTime } from '../engine/compose.js';
-import { planRelease } from '../engine/release.js';
+import { planRelease, RELEASE_MOOD } from '../engine/release.js';
 import { scenesFromPlan } from '../engine/script.js';
 import { HERO_NOTES, SAMPLES } from './samples.js';
 import { Player, canvasScale, createShows, showSeconds } from './shows.js';
@@ -490,7 +490,7 @@ async function readNotes() {
   $('hero-tag').hidden = own; $('hero-clear').hidden = !text;
   if (!plan.length) { $('hero-status').textContent = t(text.trim() ? 'hero.nothing' : 'hero.empty'); hero.player.cancel(); hero.loaded = false; syncHero(); return; }
   const title = [release.name, release.version].filter(Boolean).join(' ') || t('hero.untitled');
-  hero.project = validateProject({ version: 1, title, scenes: scenesFromPlan(plan) }).project;
+  hero.project = validateProject({ version: 1, title, audio: { mood: RELEASE_MOOD }, scenes: scenesFromPlan(plan) }).project;
   const secs = Math.round(hero.project.scenes.reduce((a, x) => a + x.duration, 0));
   hero.say = () => t('hero.found', { changes: release.changes.length, scenes: plan.length, s: secs }); $('hero-status').textContent = hero.say();
   $('hero-name').textContent = title; $('hero-json').textContent = JSON.stringify(hero.project, null, 2); $('hero-json').parentElement.scrollTop = 0;

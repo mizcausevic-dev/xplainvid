@@ -23,6 +23,8 @@ Publish a release and its videos are attached to the workflow run.
 - Your own screenshots fit into the laptop, phone and glass scenes
 - Every style has its own page
 - Five sample videos made from real releases
+- A new soundtrack, Groove: midtempo and bass-led, and the default for release videos
+- Music and sound effects step back further when there is a voice-over
 
 ### Fixed
 - Returning visitors could get a mix of old and new files

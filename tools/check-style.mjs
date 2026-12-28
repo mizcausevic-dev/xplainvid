@@ -57,7 +57,7 @@ for (const id of ids) {
   if (!meta.hasSetup) problems.push('setup() missing');
   if (!['2d', '3d'].includes(meta.tech)) problems.push('tech must be "2d" or "3d"');
   if (!(meta.duration >= 6 && meta.duration <= 30)) problems.push('duration must be 6..30 s');
-  if (!['pulse', 'calm', 'tense', 'uplift', 'cinematic', 'playful', 'noir', 'epic'].includes(meta.mood)) problems.push(`unknown mood "${meta.mood}"`);
+  if (!['pulse', 'calm', 'tense', 'uplift', 'cinematic', 'playful', 'noir', 'epic', 'groove'].includes(meta.mood)) problems.push(`unknown mood "${meta.mood}"`);
   if (!Array.isArray(meta.palette) || !meta.palette.every((c) => /^#[0-9a-f]{6}$/i.test(c))) problems.push('palette must be #rrggbb[]');
   for (const f of meta.fields || []) { if (!(f.key in (meta.defaults || {}))) problems.push(`field "${f.key}" has no default`); if (!f.label) problems.push(`field "${f.key}" has no label`); }
   if (!/^[a-z0-9-]+$/.test(meta.id)) problems.push('id must be kebab-case');
