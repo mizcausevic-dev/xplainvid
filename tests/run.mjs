@@ -465,11 +465,14 @@ describe('GitHub Action', () => {
     for (const t of [flow, readme]) { assert.match(t, /shapes: \$\{\{ matrix\.shape \}\}/); assert.match(t, /artifact-name: .*matrix\.name/); }
     assert.match(action, /--strict/); assert.match(action, /playwright@\d+\.\d+\.\d+/);
   });
-  it('a voice-over: only captions are sent, scenes get longer for their lines, and the key never leaves the header', async () => {
-    const { narrate, spoken, readSay, isVoiceId } = await import('../tools/voice.mjs'), say = readSay('XplainVid=Explain Vid, C++=C plus plus');
+  it('a voice-over reads links, versions and names the way people say them', async () => {
+    const { spoken, readSay, isVoiceId } = await import('../tools/voice.mjs'), say = readSay('XplainVid=Explain Vid, C++=C plus plus');
     assert.equal(spoken('Get XplainVid v1.1.0 at github.com/acme/xplainvid.', say), 'Get Explain Vid version 1.1.0 on GitHub.');
     assert.equal(spoken('Try it at https://relay.example/docs, 16:9 at 1.5x [laughs]', say), 'Try it at relay.example, 16 by 9 at 1.5 times laughs');
     assert.equal(spoken('XplainVideo and C++ on github.com', say), 'XplainVideo and C plus plus on GitHub'); assert.equal(readSay('nonsense'), null); assert.deepEqual(readSay(''), []); assert.ok(isVoiceId('abcDEF1234567890abcd') && !isVoiceId('../../x') && !isVoiceId(''));
+  });
+  it('a voice-over: only captions are sent, scenes get longer for their lines, and the key never leaves the header', { skip: !HAVE_FFMPEG && 'ffmpeg/ffprobe not installed' }, async () => {
+    const { narrate } = await import('../tools/voice.mjs');
     const dir = mkdtempSync(join(tmpdir(), 'xv-voice-')), tone = (s) => spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `sine=440:d=${s}`, '-f', 'mp3', 'pipe:1'], { maxBuffer: 1e8 }).stdout;
     try {
       const project = validateProject({ version: 1, title: 'T', scenes: [2, 4, 3].map((duration, i) => ({ style: 'swiss-grid', payload: {}, duration, caption: ['First line', '', 'Third line'][i] })) }).project, sent = [], out = join(dir, 'v.wav'), length = [3.2, 1];
