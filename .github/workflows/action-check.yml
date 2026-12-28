@@ -46,6 +46,10 @@ jobs:
           tag: ${{ steps.notes.outputs.tag }}
           shapes: ${{ matrix.shape }}
           artifact-name: action-check-${{ matrix.name }}
+          # only when somebody starts this by hand: a pull request never gets the key and never spends credits
+          elevenlabs-api-key: ${{ github.event_name == 'workflow_dispatch' && secrets.ELEVENLABS_API_KEY || '' }}
+          voice-id: ${{ github.event_name == 'workflow_dispatch' && vars.ELEVENLABS_VOICE_ID || '' }}
+          say: XplainVid=Explain Vid
           retention-days: 7
 
       - name: Check the finished video

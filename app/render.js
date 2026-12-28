@@ -9,7 +9,7 @@
 //     soundtrackWav(),             // Promise<base64 WAV> (renderSoundtrack + audioBufferToWav)
 //     frameBase64(fmt, quality),   // base64 of the current frame: 'png' | 'webp' | 'jpeg' | 'rgba' (raw pixels)
 //     sendFrame(url, fmt, q),      // POST the current frame bytes to a same-origin URL (used by the CLI: no base64 cost)
-//     sendSoundtrack(url),         // POST the WAV bytes to a same-origin URL
+//     sendSoundtrack(url, voice),  // POST the WAV bytes to a same-origin URL; voice: optional base64 WAV of a voice-over to mix in
 //   }
 //
 // Project sources, checked in order: `#project=<base64url JSON>&scale=<s>` in the URL hash, `window.name` holding
@@ -27,7 +27,7 @@ const status = document.getElementById('status');
 const setStatus = (s) => { if (status) status.textContent = s; };
 
 let composer = null;
-let wav = null; // { key, bytes: Uint8Array }
+let wav = null; // { key, voice, bytes: Uint8Array }
 let settle;
 const ready = new Promise((ok, fail) => { settle = { ok, fail }; });
 ready.catch(() => {});
@@ -100,14 +100,16 @@ async function post(url, body) {
   return body.size ?? body.byteLength;
 }
 
-async function soundtrackBytes() {
+async function soundtrackBytes(voiceWav = '') {
   if (!composer) throw new Error('No project loaded');
   const opts = composer.soundtrackOptions();
   const key = JSON.stringify(opts);
-  if (wav?.key === key) return wav.bytes;
+  if (wav?.key === key && wav.voice === voiceWav) return wav.bytes;
   setStatus('Rendering soundtrack');
-  const buf = await renderSoundtrack(opts);
-  wav = { key, bytes: new Uint8Array(audioBufferToWav(buf)) };
+  let voice = null;
+  if (voiceWav) voice = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(atob(voiceWav), (c) => c.charCodeAt(0)).buffer);
+  const buf = await renderSoundtrack({ ...opts, voice });
+  wav = { key, voice: voiceWav, bytes: new Uint8Array(audioBufferToWav(buf)) };
   setStatus('Soundtrack ready');
   return wav.bytes;
 }
@@ -116,7 +118,7 @@ const XVR = {
   ready, info: null, load, renderAt,
   get composer() { return composer; },
   async soundtrackWav() { return blobToBase64(new Blob([await soundtrackBytes()], { type: 'audio/wav' })); },
-  async sendSoundtrack(url) { return post(url, await soundtrackBytes()); },
+  async sendSoundtrack(url, voiceWav) { return post(url, await soundtrackBytes(voiceWav)); },
   async frameBase64(fmt = 'png', quality = 0.92) { return blobToBase64(await frameBlob(fmt, quality)); },
   async sendFrame(url, fmt = 'rgba', quality = 0.92) { return post(url, await frameBlob(fmt, quality)); },
 };

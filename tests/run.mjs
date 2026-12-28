@@ -456,7 +456,7 @@ describe('GitHub Action', () => {
   it('pins every action, asks for nothing but reading, and never puts notes into a command', () => {
     const uses = [...`${action}\n${flow}`.matchAll(/^\s*uses:\s*(\S+)/gm)].map((m) => m[1]).filter((u) => u !== './'); assert.equal(uses.length, 3);
     for (const u of uses) assert.match(u, /^actions\/[\w-]+@[0-9a-f]{40}$/);
-    assert.match(flow, /permissions:\n  contents: read\n\n/); assert.doesNotMatch(flow, /write|secrets\.|pull_request_target/); assert.match(flow, /persist-credentials: false/); assert.doesNotMatch(action, /\$\{\{\s*(secrets\.|github\.token)/);
+    assert.match(flow, /permissions:\n  contents: read\n\n/); assert.doesNotMatch(flow.replace('${{ secrets.ELEVENLABS_API_KEY }}', ''), /write|secrets\.|pull_request_target/); assert.match(flow, /persist-credentials: false/); assert.doesNotMatch(action, /\$\{\{\s*(secrets\.|github\.token)/);
     for (const [, run] of action.matchAll(/\n      run: \|\n((?:        .*\n|\n)+)/g)) assert.doesNotMatch(run, /\$\{\{/, 'an expression inside a script would run whatever the notes say');
     // one set of browser flags: without the 2D one a normal Chromium renders far slower, and its pixels can change between runs
     assert.doesNotMatch(readFileSync(join(ROOT, 'tools/session.mjs'), 'utf8'), /--(use-angle|enable-webgl)/); assert.match(readFileSync(join(ROOT, 'tools/pw.mjs'), 'utf8'), /--disable-accelerated-2d-canvas/);
@@ -464,6 +464,33 @@ describe('GitHub Action', () => {
     const matrix = (t) => /    strategy:\n(?:      .*\n)+/.exec(t)?.[0], readme = readFileSync(join(ROOT, 'README.md'), 'utf8'); for (const s of ['16:9', '9:16', '1:1']) assert.ok(matrix(flow)?.includes(`'${s}'`), s); assert.equal(matrix(readme), matrix(flow));
     for (const t of [flow, readme]) { assert.match(t, /shapes: \$\{\{ matrix\.shape \}\}/); assert.match(t, /artifact-name: .*matrix\.name/); }
     assert.match(action, /--strict/); assert.match(action, /playwright@\d+\.\d+\.\d+/);
+  });
+  it('a voice-over reads links, versions and names the way people say them', async () => {
+    const { spoken, readSay, isVoiceId } = await import('../tools/voice.mjs'), say = readSay('XplainVid=Explain Vid, C++=C plus plus');
+    assert.equal(spoken('Get XplainVid v1.1.0 at github.com/acme/xplainvid.', say), 'Get Explain Vid version 1.1.0 on GitHub.');
+    assert.equal(spoken('Try it at https://relay.example/docs, 16:9 at 1.5x [laughs]', say), 'Try it at relay.example, 16 by 9 at 1.5 times laughs');
+    assert.equal(spoken('XplainVideo and C++ on github.com', say), 'XplainVideo and C plus plus on GitHub'); assert.equal(readSay('nonsense'), null); assert.deepEqual(readSay(''), []); assert.ok(isVoiceId('abcDEF1234567890abcd') && !isVoiceId('../../x') && !isVoiceId(''));
+  });
+  it('a voice-over: only captions are sent, scenes get longer for their lines, and the key never leaves the header', { skip: !HAVE_FFMPEG && 'ffmpeg/ffprobe not installed' }, async () => {
+    const { narrate } = await import('../tools/voice.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'xv-voice-')), tone = (s) => spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `sine=440:d=${s}`, '-f', 'mp3', 'pipe:1'], { maxBuffer: 1e8 }).stdout;
+    try {
+      const project = validateProject({ version: 1, title: 'T', scenes: [2, 4, 3].map((duration, i) => ({ style: 'swiss-grid', payload: {}, duration, caption: ['First line', '', 'Third line'][i] })) }).project, sent = [], out = join(dir, 'v.wav'), length = [3.2, 1];
+      const ok = async (url, o) => { sent.push([url, o]); return new Response(tone(length[sent.length - 1])); };
+      const r = await narrate(project, { voice: 'abcDEF1234567890abcd', key: 'SECRETKEY', out, fetch: ok });
+      assert.deepEqual(r.project.scenes.map((s) => s.duration), [4, 4, 3]); assert.deepEqual(project.scenes.map((s) => s.duration), [2, 4, 3]);
+      assert.equal(sent.length, 2); for (const [url, o] of sent) { assert.match(url, /^https:\/\/api\.elevenlabs\.io\//); assert.ok(!url.includes('SECRET') && !o.body.includes('SECRET')); assert.equal(o.headers['xi-api-key'], 'SECRETKEY'); assert.equal(o.redirect, 'error'); }
+      assert.deepEqual(sent.map(([, o]) => JSON.parse(o.body).inputs[0].text), ['First line', 'Third line']);
+      const wav = readFileSync(out), at = (s) => Math.max(...Array.from({ length: 2400 }, (_, i) => Math.abs(wav.readInt16LE(wav.length - 11 * 96000 + Math.round(s * 48000) * 2 + i * 2))));
+      assert.ok(Math.abs(wav.length - 11 * 96000) < 400, 'as long as the video'); assert.ok(at(1) > 1000 && at(8.6) > 1000, 'speech where its scene is'); assert.ok(at(0.1) < 50 && at(6) < 50 && at(10.5) < 50, 'silence between');
+      let calls = 0; const answers = (...codes) => async () => { calls++; const c = codes.shift(); return c === 200 ? new Response(tone(1)) : new Response('{"detail":"SECRETKEY"}', { status: c }); }, go = (fetch) => narrate(project, { voice: 'abcDEF1234567890abcd', key: 'SECRETKEY', out, fetch, wait: async () => {} });
+      await assert.rejects(go(answers(401)), /refused the key/); assert.equal(calls, 1, 'a refusal is not tried again'); calls = 0; await go(answers(503, 200, 200)); assert.equal(calls, 3);
+      calls = 0; await assert.rejects(go(answers(500, 500)), (e) => /error 500/.test(e.message) && !e.message.includes('SECRETKEY')); assert.equal(calls, 2); await assert.rejects(go(async () => { throw new Error('x SECRETKEY'); }), /could not be reached/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it('a pull request never gets the voice key', () => {
+    const check = readFileSync(join(ROOT, '.github/workflows/action-check.yml'), 'utf8'); assert.equal([...check.matchAll(/secrets\./g)].length, 1); assert.match(check, /github\.event_name == 'workflow_dispatch' && secrets\.ELEVENLABS_API_KEY \|\| ''/);
+    const render = action.slice(action.indexOf('- name: Render')); assert.equal(action.split('inputs.elevenlabs-api-key').length, 2); assert.ok(render.includes('inputs.elevenlabs-api-key'), 'only the render step gets it, not the install step');
   });
   const rel = (args, input) => spawnSync(process.execPath, [join(ROOT, 'tools/release.mjs'), ...args], { encoding: 'utf8', input });
   it('the command plans a release from standard input, and --strict refuses thin notes', () => {

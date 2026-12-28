@@ -39,4 +39,8 @@ jobs:
           prerelease: ${{ github.event.release.prerelease }}
           shapes: ${{ matrix.shape }}
           artifact-name: release-video-${{ matrix.name }}
+          # optional voice-over with your own ElevenLabs account; without the secret and the variable it is music only
+          elevenlabs-api-key: ${{ secrets.ELEVENLABS_API_KEY }}
+          voice-id: ${{ vars.ELEVENLABS_VOICE_ID }}
+          say: XplainVid=Explain Vid
           # brand: .github/brandkit.json

@@ -54,9 +54,10 @@ export async function openSession({ verbose = false, browsers: nBrowsers = 1 } =
     if (!buf) throw new SessionError(`Frame at t=${t} was not received`, 1);
     return buf;
   }
-  async function soundtrack(page) {
+  /** The WAV of the loaded project. voice: an optional WAV (Buffer) that starts with the video; music and effects step back under it. */
+  async function soundtrack(page, voice = null) {
     const key = 'wav-' + Math.random().toString(36).slice(2);
-    await page.evaluate((u) => window.XVR.sendSoundtrack(u), sinkUrl(key));
+    await page.evaluate(([u, v]) => window.XVR.sendSoundtrack(u, v), [sinkUrl(key), voice ? voice.toString('base64') : '']);
     const buf = inbox.get(key); inbox.delete(key);
     if (!buf) throw new SessionError('Soundtrack was not received', 1);
     return buf;
