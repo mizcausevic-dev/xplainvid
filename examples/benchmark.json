@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "title": "What XplainVid does",
+  "aspect": "16:9",
+  "audio": {
+    "mood": "uplift"
+  },
+  "scenes": [
+    {
+      "style": "kinetic-stomp",
+      "duration": 7.5,
+      "payload": {
+        "sentence": "Release notes in. Launch video out.",
+        "keyword": "video",
+        "kicker": "",
+        "cta": "",
+        "accent": "#22d3ee",
+        "flash": "#7c5cff"
+      },
+      "transition": "cut",
+      "caption": ""
+    },
+    {
+      "style": "whiteboard-sketch",
+      "duration": 11,
+      "payload": {
+        "title": "From notes to video",
+        "steps": [
+          "Paste your notes",
+          "Check every line",
+          "Add your brand",
+          "Export three shapes"
+        ],
+        "conclusion": ""
+      },
+      "transition": "wipe",
+      "caption": ""
+    },
+    {
+      "style": "laptop-reveal",
+      "duration": 8,
+      "payload": {
+        "title": "XplainVid",
+        "tagline": "Free, open source, and it runs in your browser.",
+        "cta": "github.com/mizcausevic-dev/xplainvid"
+      },
+      "transition": "zoom",
+      "caption": ""
+    }
+  ]
+}

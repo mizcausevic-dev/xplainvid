@@ -1,6 +1,6 @@
 {
   "name": "xplainvid",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Explainer videos from pure code: a gallery of deterministic, parametric 2D/3D video styles with a browser studio, MP4 export and a headless render CLI.",
   "type": "module",

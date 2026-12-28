@@ -4,7 +4,7 @@ A speed number means nothing without a machine and a method, so this file has bo
 
 ## The test
 
-One fixed video: "What XplainVid does", the first finished video on the home page. It has 26.5 seconds, three scenes (one of
+One fixed video: `examples/benchmark.json`. It has 26.5 seconds, three scenes (one of
 them 3D), 1080p, 30 frames per second, with sound.
 
 **Command line**, from a clone of this repository. Each run includes starting the browser and encoding the MP4:
@@ -13,8 +13,8 @@ them 3D), 1080p, 30 frames per second, with sound.
 node tools/benchmark.mjs
 ```
 
-**In the browser:** on the home page, under "What XplainVid does", choose **Remix this project**. In Studio choose **Export**,
-1080p, 30 fps, MP4 (choose "Export with sample content" when asked). The result shows **Render time**. Do it three times and
+**In the browser:** download [examples/benchmark.json](examples/benchmark.json), open it in Studio (**Open project file**), and choose
+**Export**, 1080p, 30 fps, MP4. The result shows **Render time**. Do it three times and
 take the middle one. Close other programs first, and write down the processor, graphics card, browser and version.
 
 ## Results

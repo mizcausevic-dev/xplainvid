@@ -64,14 +64,14 @@ for (const c of COLLECTIONS) {
 }
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${['', 'studio.html', 'thumbs.html', 'library/', ...STYLES.map((s) => `library/${s.id}/`)].map((x) => `  <url><loc>${SITE}${x}</loc></url>`).join('\n')}
+${['', 'studio.html', 'thumbs.html', 'release-videos.html', 'library/', ...STYLES.map((s) => `library/${s.id}/`)].map((x) => `  <url><loc>${SITE}${x}</loc></url>`).join('\n')}
 </urlset>
 `;
 
 const pages = stylePages({ STYLES, COLLECTIONS, site: SITE, repo: REPO, posterSize: POSTER });
 const current = (f) => (existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f), 'utf8') : null);
 const versionPage = versioner(ROOT);
-const APP_PAGES = ['index.html', 'studio.html', 'thumbs.html', 'player.html', 'render.html'];
+const APP_PAGES = ['index.html', 'studio.html', 'thumbs.html', 'release-videos.html', 'player.html', 'render.html'];
 const files = [['README.md', next], ['llms.txt', llms.join('\n')], ['sitemap.xml', sitemap], ...[...APP_PAGES.map((f) => [f, current(f)]), ...pages].map(([f, body]) => [f, versionPage(f, body)])];
 const stale = files.filter(([f, body]) => current(f) !== body);
 if (process.argv.includes('--check')) {

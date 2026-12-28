@@ -374,8 +374,9 @@ describe('pictures, subtitles and zip', () => {
 
 describe('finished videos on the home page', () => {
   it('write every field themselves, fit every limit, and warn whoever remixes them', () => {
-    assert.deepEqual(SAMPLES.map((x) => x.project.aspect), ['16:9', '9:16', '1:1']);
-    for (const { id, project } of SAMPLES) {
+    assert.equal(SAMPLES.length, 5); assert.deepEqual(SAMPLES.slice(0, 3).map((x) => x.project.aspect), ['16:9', '9:16', '1:1'], 'the home page shows one of each shape');
+    for (const { id, project, source } of SAMPLES) {
+      assert.match(source.url, /^https:\/\/github\.com\/mizcausevic-dev\/[\w-]+\/blob\/main\/CHANGELOG\.md$/, `${id} says where its facts come from`); assert.ok(project.title.includes(source.version), id);
       const v = validateProject(project); assert.deepEqual(v.errors, [], id);
       v.project.scenes.forEach((x, i) => { const own = project.scenes[i].payload; for (const f of contentFields(STYLE_MAP[x.style])) assert.deepEqual(x.payload[f.key], own[f.key], `${id} ${x.style}.${f.key} is missing or was cut`); assert.ok(scenePace(STYLE_MAP[x.style], x.duration).speed <= MAX_SPEED); });
       assert.ok(sampleReport(v.project).length > 0, `${id}: our words count as sample copy in somebody else's video`);
@@ -862,11 +863,11 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     await page.addInitScript(() => { const A = window.AudioContext; window.sounds = []; window.AudioContext = class extends A { constructor(...x) { super(...x); window.sounds.push(this); } }; });
     await page.goto(`${srv.url}/index.html`); await page.waitForSelector('.card:not([hidden])');
     assert.equal(await page.locator('.card:not([hidden])').count(), 8); assert.ok(await page.evaluate(() => document.documentElement.scrollHeight) < 11000, 'the phone page stays short'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    for (const id of ['launch', 'fix']) { await page.click(`.show[data-id="${id}"] .show-play`); await page.waitForSelector(`.show[data-id="${id}"].is-live`); assert.equal(await page.locator('.show canvas').count(), 1); }
-    await page.click('.show[data-id="fix"] .show-play'); assert.equal(await page.locator('.show canvas').count(), 0);
+    for (const id of ['html-previewww', 'agent-trace-normalizer']) { await page.click(`.show[data-id="${id}"] .show-play`); await page.waitForSelector(`.show[data-id="${id}"].is-live`); assert.equal(await page.locator('.show canvas').count(), 1); }
+    await page.click('.show[data-id="agent-trace-normalizer"] .show-play'); assert.equal(await page.locator('.show canvas').count(), 0);
     await page.waitForFunction(() => window.sounds.length >= 2 && window.sounds.every((c) => c.state === 'closed'), null, { timeout: 5000 }); // browsers allow only a few open audio contexts
     await page.click('#show-all-btn'); assert.equal(await page.locator('.card:not([hidden])').count(), STYLES.length); assert.equal(await page.isVisible('#show-all'), false);
-    await page.click('.show[data-id="privacy"] a'); await page.waitForFunction(() => window.XVStudio?.ready); assert.equal(await page.inputValue('#doc-title'), 'What stays on your device'); assert.deepEqual(errors, []); await page.close();
+    await page.click('.show[data-id="mcp-kinetic-gain"] .show-actions a'); await page.waitForFunction(() => window.XVStudio?.ready); assert.equal(await page.inputValue('#doc-title'), 'mcp-kinetic-gain 0.13.0'); assert.deepEqual(errors, []); await page.close();
   });
   it('home page: clearing the notes while their video still loads leaves the hero stopped', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 } }); await page.goto(`${srv.url}/index.html`); await page.waitForSelector('#hero-frame.is-ready');
@@ -878,6 +879,18 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     await page.evaluate(() => window.cleared); await page.waitForTimeout(1500);
     const at = () => page.evaluate(() => document.getElementById('hero-progress').style.transform), was = await at(); await page.waitForTimeout(700);
     assert.equal(await at(), was); assert.equal(await page.inputValue('#hero-notes'), ''); await page.close();
+  });
+  it('release video page: five labelled samples that play, link to their notes and open in Studio; one offer; no invented price', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } }), errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.addInitScript(() => { window.seen = []; addEventListener('xplainvid:event', (e) => window.seen.push(e.detail.name)); addEventListener('click', (e) => { if (e.target.closest('[data-ask]')) e.preventDefault(); }, true); });
+    await page.goto(`${srv.url}/index.html`); await page.click('#offer-link'); await page.waitForURL(/release-videos\.html$/); await page.waitForSelector('.show:nth-child(5)');
+    assert.equal(await page.locator('.show-tag', { hasText: 'Sample' }).count(), 5); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+    assert.deepEqual(await page.locator('.show-source').evaluateAll((a) => a.map((x) => x.href)), SAMPLES.map((x) => x.source.url));
+    assert.ok(!/[$€£]\s?\d/.test(await page.textContent('main')), 'no price until Miz sets one'); assert.equal(await page.evaluate(() => new Set([...document.querySelectorAll('[data-ask]')].map((a) => a.href)).size), 1);
+    await page.locator('[data-ask]').first().click(); assert.ok(await page.evaluate(() => window.seen.includes('offer_clicked')));
+    await page.click('#themeBtn'); assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+    await page.click('.show[data-id="aeo-sdk-go"] .show-play'); await page.waitForSelector('.show[data-id="aeo-sdk-go"].is-live'); await page.click('.show[data-id="aeo-sdk-go"] .show-play'); assert.equal(await page.locator('.show canvas').count(), 0);
+    await page.click('.show[data-id="aeo-visualizer"] .show-actions a'); await page.waitForFunction(() => window.XVStudio?.ready); assert.equal(await page.inputValue('#doc-title'), 'AEO Visualizer 1.1.0'); assert.deepEqual(errors, []); await page.close();
   });
   it('job presets open the right project in Studio', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
@@ -920,7 +933,7 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
   it('returning visitors get the new release, not a mix of old and new files', async () => {
     // a copy of the site on a host that, like GitHub Pages, lets the browser keep scripts for ten minutes
     const site = mkdtempSync(join(tmpdir(), 'xv-site-'));
-    for (const f of ['app', 'engine', 'styles', 'vendor', 'tools', 'posters', 'library', 'README.md', 'llms.txt', 'sitemap.xml', 'logo.svg', 'index.html', 'studio.html', 'thumbs.html', 'player.html', 'render.html']) cpSync(join(ROOT, f), join(site, f), { recursive: true });
+    for (const f of ['app', 'engine', 'styles', 'vendor', 'tools', 'posters', 'library', 'README.md', 'llms.txt', 'sitemap.xml', 'logo.svg', 'index.html', 'studio.html', 'thumbs.html', 'release-videos.html', 'player.html', 'render.html']) cpSync(join(ROOT, f), join(site, f), { recursive: true });
     const asked = [], TYPE = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp: 'image/webp', woff2: 'font/woff2' };
     const host = http.createServer((req, res) => {
       const path = new URL(req.url, 'http://x').pathname.slice(1) || 'index.html', ext = path.split('.').pop(), file = join(site, path); asked.push(req.url);
