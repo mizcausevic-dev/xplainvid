@@ -458,6 +458,11 @@ describe('GitHub Action', () => {
     for (const u of uses) assert.match(u, /^actions\/[\w-]+@[0-9a-f]{40}$/);
     assert.match(flow, /permissions:\n  contents: read\n\n/); assert.doesNotMatch(flow, /write|secrets\.|pull_request_target/); assert.match(flow, /persist-credentials: false/); assert.doesNotMatch(action, /\$\{\{\s*(secrets\.|github\.token)/);
     for (const [, run] of action.matchAll(/\n      run: \|\n((?:        .*\n|\n)+)/g)) assert.doesNotMatch(run, /\$\{\{/, 'an expression inside a script would run whatever the notes say');
+    // one set of browser flags: without the 2D one a normal Chromium renders far slower, and its pixels can change between runs
+    assert.doesNotMatch(readFileSync(join(ROOT, 'tools/session.mjs'), 'utf8'), /--(use-angle|enable-webgl)/); assert.match(readFileSync(join(ROOT, 'tools/pw.mjs'), 'utf8'), /--disable-accelerated-2d-canvas/);
+    // one machine per shape: together they came within minutes of the time limit. The README copy has to match the real workflow
+    const matrix = (t) => /    strategy:\n(?:      .*\n)+/.exec(t)?.[0], readme = readFileSync(join(ROOT, 'README.md'), 'utf8'); for (const s of ['16:9', '9:16', '1:1']) assert.ok(matrix(flow)?.includes(`'${s}'`), s); assert.equal(matrix(readme), matrix(flow));
+    for (const t of [flow, readme]) { assert.match(t, /shapes: \$\{\{ matrix\.shape \}\}/); assert.match(t, /artifact-name: .*matrix\.name/); }
     assert.match(action, /--strict/); assert.match(action, /playwright@\d+\.\d+\.\d+/);
   });
   const rel = (args, input) => spawnSync(process.execPath, [join(ROOT, 'tools/release.mjs'), ...args], { encoding: 'utf8', input });

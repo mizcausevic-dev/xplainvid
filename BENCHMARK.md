@@ -21,7 +21,7 @@ take the middle one. Close other programs first, and write down the processor, g
 
 | Date | Machine | System | Where | Runs (seconds) | Median |
 |---|---|---|---|---|---|
-| 2026-12-27 | Intel(R) Xeon(R) Processor @ 2.30GHz, 4 threads, 16 GB, no graphics card (cloud container) | Linux 6.18.44, Node 22.24.0 | command line | 72.3, 71.1, 69.6 | 71.1 s |
+| 2026-12-28 | Intel(R) Xeon(R) Processor @ 2.30GHz, 4 threads, 16 GB, no graphics card (cloud container) | Linux 6.18.44, Node 22.24.0 | command line | 74.9, 74.3, 73.1 | 74.3 s |
 
-That is 0.37 times real time: slower than the video plays. This machine has no graphics card, so the 3D scene is drawn by the
+That is 0.36 times real time: slower than the video plays. This machine has no graphics card, so the 3D scene is drawn by the
 processor. Machines with a graphics card should do better, but none has been measured with this method yet.

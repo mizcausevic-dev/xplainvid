@@ -17,6 +17,13 @@ jobs:
   video:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: # one machine per shape: they have no graphics card, so a video takes several minutes
+        include:
+          - { shape: '16:9', name: 16x9 }
+          - { shape: '9:16', name: 9x16 }
+          - { shape: '1:1', name: 1x1 }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,4 +37,6 @@ jobs:
           title: ${{ github.event.release.name }}
           tag: ${{ github.event.release.tag_name }}
           prerelease: ${{ github.event.release.prerelease }}
+          shapes: ${{ matrix.shape }}
+          artifact-name: release-video-${{ matrix.name }}
           # brand: .github/brandkit.json

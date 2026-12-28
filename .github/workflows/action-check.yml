@@ -1,0 +1,52 @@
+# Runs the release video Action itself whenever a pull request changes something it depends on, with the notes of the
+# newest version in CHANGELOG.md, then checks size, length, picture and sound. The finished videos are attached to the run.
+name: Action check
+
+on:
+  pull_request:
+    paths: [action.yml, tools/**, engine/**, .github/workflows/action-check.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shape: '16:9', name: 16x9 }
+          - { shape: '9:16', name: 9x16 }
+          - { shape: '1:1', name: 1x1 }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the newest notes
+        id: notes
+        run: |
+          mark="end-$(openssl rand -hex 12)"
+          { echo "body<<$mark"; awk '/^## /{n++; next} n==1' CHANGELOG.md; echo "$mark"; } >> "$GITHUB_OUTPUT"
+          echo "tag=v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes to video
+        uses: ./
+        with:
+          notes: ${{ steps.notes.outputs.body }}
+          title: XplainVid
+          tag: ${{ steps.notes.outputs.tag }}
+          shapes: ${{ matrix.shape }}
+          artifact-name: action-check-${{ matrix.name }}
+          retention-days: 7
+
+      - name: Check the finished video
+        run: node tools/check-video.mjs "$RUNNER_TEMP/xplainvid-release"
