@@ -91,7 +91,7 @@ numbers are clamped, invalid colors fall back to the default. Write within the l
   Vary them; `whip`/`zoom` for energy, `fade` for calm, `cut` on hard beats.
 - `caption`: narration-style subtitle for the scene (max 400 chars; aim for 6..16 words per scene so it reads in time).
   `captions.style`: `bold` (boxed), `minimal` (shadowed), `karaoke` (word highlight). `position`: `bottom` | `middle`.
-- `audio.mood`: `auto` (most common style mood) or `pulse calm tense uplift cinematic playful noir epic`.
+- `audio.mood`: `auto` (most common style mood) or `pulse calm tense uplift cinematic playful noir epic groove`.
   Music and SFX are procedural and deterministic; `music`/`sfx` are 0..1 levels.
 - Fill every text, number and list field of each scene from the user's facts, or set it to `""` (`[""]` for a list).
   Fields left out show the style's demo copy: the renderer warns per scene, and `--strict` refuses to render.

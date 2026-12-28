@@ -13,7 +13,7 @@ export default {
   tagline: 'One sentence describing what the viewer sees.',
   tech: '2d' | '3d',
   duration: 12,                   // seconds, 6..30 (8..16 typical)
-  mood: 'pulse'|'calm'|'tense'|'uplift'|'cinematic'|'playful'|'noir'|'epic',   // drives the procedural score
+  mood: 'pulse'|'calm'|'tense'|'uplift'|'cinematic'|'playful'|'noir'|'epic'|'groove',   // drives the procedural score
   palette: ['#rrggbb', ...],      // 4-6 colors, shown as swatches in the gallery
   tags: ['map', 'data'],          // search keywords
   bestFor: ['Use case 1', 'Use case 2', 'Use case 3'],

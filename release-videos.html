@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' 'sha256-ms/jsJcM1Ylw62skNFI60/KU0ur8a8ECe6nISu4+xzM=' 'sha256-i9nFNVoPGhhHyqg3IlCf/FKOJBmYbhJqA6qCK01MJG8='; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<title>Release Video Pipeline · XplainVid</title>
+<meta name="description" content="We set up XplainVid in your repository: your brand style, a GitHub Action and three finished videos. Every release then ships with its own video." />
+<meta name="theme-color" content="#08080b" />
+<meta name="color-scheme" content="dark light" />
+<link rel="canonical" href="https://mizcausevic-dev.github.io/xplainvid/release-videos.html" />
+<link rel="icon" href="logo.svg" type="image/svg+xml" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://mizcausevic-dev.github.io/xplainvid/release-videos.html" />
+<meta property="og:site_name" content="XplainVid" />
+<meta property="og:title" content="Every release ships with its own video" />
+<meta property="og:description" content="We set up XplainVid in your repository: your brand style, a GitHub Action and three finished videos. Every release then ships with its own video." />
+<meta property="og:image" content="https://mizcausevic-dev.github.io/xplainvid/og-cover.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<script>try{var d=document.documentElement,s=localStorage.getItem('xv.theme');if(s==='light')d.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="preload" href="vendor/fonts/Inter-400_900.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="vendor/fonts/Manrope-400_800.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="vendor/fonts/fonts.css?v=d4f3bd62" />
+<link rel="stylesheet" href="app/ui.css?v=2be61a17" />
+<link rel="stylesheet" href="app/gallery.css?v=32cc3002" />
+<link rel="stylesheet" href="app/release-videos.css?v=26ce6d88" />
+<script type="importmap">{"imports":{"./app/events.js":"./app/events.js?v=768479c0","./app/presets.js":"./app/presets.js?v=ab1315d8","./app/samples.js":"./app/samples.js?v=ee7fb3f9","./app/shows.js":"./app/shows.js?v=4230e552","./engine/audio.js":"./engine/audio.js?v=9ba803fe","./engine/brand.js":"./engine/brand.js?v=b7b3640d","./engine/captions.js":"./engine/captions.js?v=8986c322","./engine/compose.js":"./engine/compose.js?v=99d6ac6a","./engine/core.js":"./engine/core.js?v=0bcc0fba","./engine/images.js":"./engine/images.js?v=89286fd3","./engine/lib.js":"./engine/lib.js?v=0259f56a","./engine/provenance.js":"./engine/provenance.js?v=d2bacb72","./engine/three-kit.js":"./engine/three-kit.js?v=412eca1b","./styles/ai-dev/agent-swarm.js":"./styles/ai-dev/agent-swarm.js?v=4dffbff3","./styles/ai-dev/code-diff.js":"./styles/ai-dev/code-diff.js?v=834ecce8","./styles/ai-dev/cost-showdown.js":"./styles/ai-dev/cost-showdown.js?v=859d7ba4","./styles/ai-dev/index.js":"./styles/ai-dev/index.js?v=d9635c0a","./styles/ai-dev/iso-architecture.js":"./styles/ai-dev/iso-architecture.js?v=180e18a0","./styles/ai-dev/terminal-launch.js":"./styles/ai-dev/terminal-launch.js?v=c67aab45","./styles/ai-dev/transformer-flow.js":"./styles/ai-dev/transformer-flow.js?v=a252ece5","./styles/art/fluid-shader.js":"./styles/art/fluid-shader.js?v=8ad62472","./styles/art/index.js":"./styles/art/index.js?v=2e762934","./styles/art/liquid-glass.js":"./styles/art/liquid-glass.js?v=9d59e933","./styles/art/neon-glitch.js":"./styles/art/neon-glitch.js?v=73d3568a","./styles/art/paper-parallax.js":"./styles/art/paper-parallax.js?v=3718032f","./styles/art/swiss-grid.js":"./styles/art/swiss-grid.js?v=31f4bddd","./styles/art/telestrator.js":"./styles/art/telestrator.js?v=39a30c19","./styles/caption-zones.js":"./styles/caption-zones.js?v=52f97a19","./styles/collections.js":"./styles/collections.js?v=4cd8a27b","./styles/ideas/_shared.js":"./styles/ideas/_shared.js?v=ad59783a","./styles/ideas/dark-math.js":"./styles/ideas/dark-math.js?v=c8675c40","./styles/ideas/index.js":"./styles/ideas/index.js?v=1f9c9453","./styles/ideas/ink-essay.js":"./styles/ideas/ink-essay.js?v=1d06efcd","./styles/ideas/paper-collage.js":"./styles/ideas/paper-collage.js?v=6e1f811d","./styles/ideas/pareto-lever.js":"./styles/ideas/pareto-lever.js?v=d9d86a85","./styles/ideas/stick-logic.js":"./styles/ideas/stick-logic.js?v=d05267cc","./styles/ideas/whiteboard-sketch.js":"./styles/ideas/whiteboard-sketch.js?v=1fd90854","./styles/index.js":"./styles/index.js?v=124fc588","./styles/intents.js":"./styles/intents.js?v=f57a5721","./styles/investigate/_shared.js":"./styles/investigate/_shared.js?v=887054cb","./styles/investigate/evidence-board.js":"./styles/investigate/evidence-board.js?v=bd0b4a11","./styles/investigate/flight-recorder.js":"./styles/investigate/flight-recorder.js?v=4c33db4d","./styles/investigate/forensic-diorama.js":"./styles/investigate/forensic-diorama.js?v=5d21a9a6","./styles/investigate/index.js":"./styles/investigate/index.js?v=15c8baa3","./styles/investigate/pyramid-collapse.js":"./styles/investigate/pyramid-collapse.js?v=a1d13107","./styles/investigate/redacted-dossier.js":"./styles/investigate/redacted-dossier.js?v=94c32fbe","./styles/investigate/split-timeline.js":"./styles/investigate/split-timeline.js?v=55a39b0b","./styles/launch/_shared.js":"./styles/launch/_shared.js?v=be2a1b47","./styles/launch/bento-keynote.js":"./styles/launch/bento-keynote.js?v=fdf2bade","./styles/launch/glass-panels.js":"./styles/launch/glass-panels.js?v=a3453593","./styles/launch/index.js":"./styles/launch/index.js?v=f9e717c5","./styles/launch/laptop-reveal.js":"./styles/launch/laptop-reveal.js?v=0e9ccdbe","./styles/launch/launch-countdown.js":"./styles/launch/launch-countdown.js?v=e3ff4770","./styles/launch/milestone-counter.js":"./styles/launch/milestone-counter.js?v=412ddd00","./styles/launch/phone-orbit.js":"./styles/launch/phone-orbit.js?v=d4540d86","./styles/maps/_geo.js":"./styles/maps/_geo.js?v=766dcf49","./styles/maps/_shared.js":"./styles/maps/_shared.js?v=8d45e27a","./styles/maps/bar-race.js":"./styles/maps/bar-race.js?v=2521f028","./styles/maps/compound-curve.js":"./styles/maps/compound-curve.js?v=be883317","./styles/maps/globe-arcs.js":"./styles/maps/globe-arcs.js?v=c4614bdf","./styles/maps/halftone-map.js":"./styles/maps/halftone-map.js?v=df46741d","./styles/maps/index.js":"./styles/maps/index.js?v=9508a214","./styles/maps/strait-chokepoint.js":"./styles/maps/strait-chokepoint.js?v=9ef42e09","./styles/maps/territory-timelapse.js":"./styles/maps/territory-timelapse.js?v=528a90dc","./styles/science/_shared.js":"./styles/science/_shared.js?v=ff4de687","./styles/science/black-hole.js":"./styles/science/black-hole.js?v=bf3e3ff1","./styles/science/cell-voyage.js":"./styles/science/cell-voyage.js?v=3eccdfad","./styles/science/domino-scale.js":"./styles/science/domino-scale.js?v=000a89ae","./styles/science/exploded-engine.js":"./styles/science/exploded-engine.js?v=334893de","./styles/science/flat-cosmos.js":"./styles/science/flat-cosmos.js?v=5d91445b","./styles/science/index.js":"./styles/science/index.js?v=ad7b401f","./styles/science/scale-tower.js":"./styles/science/scale-tower.js?v=1fe524b2","./styles/shorts/_shared.js":"./styles/shorts/_shared.js?v=f06fd7d4","./styles/shorts/hot-take-cards.js":"./styles/shorts/hot-take-cards.js?v=26ae070f","./styles/shorts/index.js":"./styles/shorts/index.js?v=d4a61245","./styles/shorts/kinetic-stomp.js":"./styles/shorts/kinetic-stomp.js?v=ec09d260","./styles/shorts/quiz-clock.js":"./styles/shorts/quiz-clock.js?v=0d2cd83b","./styles/shorts/receipt-reveal.js":"./styles/shorts/receipt-reveal.js?v=70d0cdc5","./styles/shorts/streak-tracker.js":"./styles/shorts/streak-tracker.js?v=c022b879","./styles/shorts/top-five.js":"./styles/shorts/top-five.js?v=723740c7","./vendor/three/addons/RoomEnvironment.js":"./vendor/three/addons/RoomEnvironment.js?v=55f46619","./vendor/three/addons/RoundedBoxGeometry.js":"./vendor/three/addons/RoundedBoxGeometry.js?v=c5feab96","./vendor/three/three.core.js":"./vendor/three/three.core.js?v=613e370f","three":"./vendor/three/three.module.js?v=104f5614","./vendor/three/three.module.js":"./vendor/three/three.module.js?v=104f5614"}}</script>
+<script type="module" src="app/release-videos.js?v=0d32e2e4"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></g></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15"/></g></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h13M13 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header" id="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./" aria-label="XplainVid">
+      <img src="logo.svg" width="30" height="30" alt="" />
+      <span class="wordmark" aria-hidden="true">Xplain<b>Vid</b></span>
+    </a>
+    <nav class="main-nav" aria-label="Primary">
+      <a href="index.html">Styles</a>
+      <a href="studio.html">Studio</a>
+      <a href="thumbs.html">Thumbnails</a>
+    </nav>
+    <div class="header-tools">
+      <button class="btn btn-ghost icon-btn theme-toggle" id="themeBtn" type="button" aria-label="Switch theme">
+        <svg class="when-dark" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="when-light" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <a class="btn btn-ghost gh-link" href="https://github.com/mizcausevic-dev/xplainvid" target="_blank" rel="noopener" aria-label="Source code on GitHub">
+        <svg aria-hidden="true"><use href="#i-code"/></svg><span>GitHub</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="hero rv-hero" aria-labelledby="rv-title">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="wrap rv-grid">
+      <div>
+        <p class="rv-kicker">Release Video Pipeline</p>
+        <h1 id="rv-title">Every release ships with its own video.</h1>
+        <p class="hero-sub">We set up XplainVid in your repository. You publish a release as you do today, and its launch videos are attached to the workflow run.</p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary btn-lg" data-ask="top" href="https://kineticgain.com/?utm_source=xplainvid&amp;utm_medium=site&amp;utm_campaign=release-video-pipeline" target="_blank" rel="noopener"><span>Ask about your repository</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
+          <a class="btn btn-lg" href="studio.html#release">Do it yourself, free</a>
+        </div>
+        <p class="rv-price"><b>Price:</b> on request</p>
+      </div>
+      <figure class="rv-run">
+        <figcaption>.github/workflows/release-video.yml</figcaption>
+        <pre tabindex="0" aria-label="The step that makes the videos"><code>on:
+  release:
+    types: [published]
+
+steps:
+  - name: Release notes to video
+    uses: mizcausevic-dev/xplainvid@&lt;commit&gt;
+    with:
+      notes: ${{ github.event.release.body }}
+      tag: ${{ github.event.release.tag_name }}
+      brand: .github/brandkit.json</code></pre>
+        <ul class="rv-files" aria-label="What each run gives you">
+          <li>16:9 video</li><li>9:16 video</li><li>1:1 video</li><li>Thumbnail</li><li>Captions (.srt)</li>
+        </ul>
+      </figure>
+    </div>
+  </section>
+
+  <section class="how rv-get" aria-labelledby="get-title">
+    <div class="wrap">
+      <h2 id="get-title">What you get</h2>
+      <ul class="offer-list">
+        <li><h3>Your brand style</h3><p>A video style coded for you: your logo, colors, fonts and motion rules.</p></li>
+        <li><h3>A GitHub Action</h3><p>Set up in your repository. It only reads your release notes and needs no secrets.</p></li>
+        <li><h3>Three finished videos</h3><p>Made from three of your releases, so you start with something to post.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="shows" aria-labelledby="shows-title">
+    <div class="wrap">
+      <h2 id="shows-title">Five samples from real releases</h2>
+      <p class="lib-sub">Made from the public release notes of our own projects, not from client work. Each one links to the notes it was written from.</p>
+      <ul class="show-list rv-shows" id="show-list"></ul>
+    </div>
+  </section>
+
+  <section class="offer rv-end" aria-labelledby="end-title">
+    <div class="wrap">
+      <h2 id="end-title">Tell us which repository.</h2>
+      <p class="lib-sub">You can also keep all of this in house. XplainVid is MIT licensed and <a href="https://github.com/mizcausevic-dev/xplainvid#readme" target="_blank" rel="noopener">the README</a> has the whole workflow.</p>
+      <a class="btn btn-primary btn-lg" data-ask="end" href="https://kineticgain.com/?utm_source=xplainvid&amp;utm_medium=site&amp;utm_campaign=release-video-pipeline" target="_blank" rel="noopener"><span>Ask about your repository</span><svg aria-hidden="true"><use href="#i-arrow-r"/></svg></a>
+    </div>
+  </section>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="./" aria-label="XplainVid"><img src="logo.svg" width="26" height="26" alt="" /><span class="wordmark" aria-hidden="true">Xplain<b>Vid</b></span></a>
+      <p>Canvas, WebGL and WebCodecs. Every frame renders on your machine.</p>
+      <p class="credit"><a href="https://github.com/doorlessai/explainer-video" target="_blank" rel="noopener">Inspired by the open-source explainer-video project (MIT)</a></p>
+    </div>
+    <nav class="footer-col" aria-labelledby="ft-product">
+      <h2 id="ft-product">Product</h2>
+      <ul>
+        <li><a href="index.html">Styles</a></li>
+        <li><a href="studio.html">Studio</a></li>
+        <li><a href="thumbs.html">Thumbnails</a></li>
+        <li><a href="library/">All style pages</a></li>
+        <li><a href="release-videos.html" aria-current="page">Release Video Pipeline</a></li>
+      </ul>
+    </nav>
+    <nav class="footer-col" aria-labelledby="ft-res">
+      <h2 id="ft-res">Resources</h2>
+      <ul>
+        <li><a href="skill/xplainvid/SKILL.md">Agent skill</a></li>
+        <li><a href="https://github.com/mizcausevic-dev/xplainvid/blob/HEAD/LICENSE" target="_blank" rel="noopener">License (MIT)</a></li>
+        <li><a href="https://github.com/mizcausevic-dev/xplainvid" target="_blank" rel="noopener">Source code</a></li>
+        <li><a href="llms.txt">llms.txt</a></li>
+      </ul>
+    </nav>
+    <nav class="footer-col" aria-labelledby="ft-company">
+      <h2 id="ft-company">Kinetic Gain</h2>
+      <ul>
+        <li><a href="https://kineticgain.com/" target="_blank" rel="noopener">kineticgain.com</a></li>
+        <li><a href="https://www.linkedin.com/company/kinetic-gain/" target="_blank" rel="noopener">LinkedIn</a></li>
+        <li><a href="https://github.com/mizcausevic-dev/" target="_blank" rel="noopener">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="wrap footer-base"><span>© 2026 <a href="https://kineticgain.com/" target="_blank" rel="noopener">Kinetic Gain LLC</a> · MIT</span><span class="mono">v1.1</span></div>
+</footer>
+<div class="rv-toast" id="rv-toast" role="status" aria-live="polite"></div>
+</body>
+</html>

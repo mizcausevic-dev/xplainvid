@@ -10,7 +10,7 @@
 
 import { rng as makeRng, hashString, clamp } from './lib.js';
 
-export const MOODS = ['pulse', 'calm', 'tense', 'uplift', 'cinematic', 'playful', 'noir', 'epic'];
+export const MOODS = ['pulse', 'calm', 'tense', 'uplift', 'cinematic', 'playful', 'noir', 'epic', 'groove'];
 export const SFX_IDS = ['whoosh', 'pop', 'click', 'type', 'impact', 'riser', 'ding', 'glitch', 'cash', 'tick', 'swell', 'thud', 'shutter'];
 
 /** Human-facing descriptions for pickers. */
@@ -23,6 +23,7 @@ export const MOOD_INFO = {
   playful: { label: 'Playful', blurb: 'Marimba, pizzicato and bouncy swing, F major, 112 BPM' },
   noir: { label: 'Noir', blurb: 'Brushed jazz trio with walking bass and vinyl, A minor, 84 BPM' },
   epic: { label: 'Epic', blurb: 'Taiko, string ostinato and brass swells, C minor, 92 BPM' },
+  groove: { label: 'Groove', blurb: 'Syncopated bass, tight drums and electric piano, E Dorian, 102 BPM' },
 };
 
 const SR_DEFAULT = 48000;
@@ -245,7 +246,7 @@ export function synthSfx(id, sampleRate = SR_DEFAULT, seed = 1) {
 // ---------------------------------------------------------------------------------------------
 // Music theory + mood definitions
 // ---------------------------------------------------------------------------------------------
-const Q = { maj: [0, 4, 7], min: [0, 3, 7], min7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], dom7: [0, 4, 7, 10], add9: [0, 4, 7, 14], madd9: [0, 3, 7, 14], min9: [0, 3, 7, 10, 14], maj9: [0, 4, 7, 11, 14], sus2: [0, 2, 7], sus4: [0, 5, 7], six: [0, 4, 7, 9], dom7b9: [0, 4, 7, 10, 13], dim: [0, 3, 6] };
+const Q = { maj: [0, 4, 7], min: [0, 3, 7], min7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], dom7: [0, 4, 7, 10], add9: [0, 4, 7, 14], madd9: [0, 3, 7, 14], min9: [0, 3, 7, 10, 14], dom9: [0, 4, 7, 10, 14], maj9: [0, 4, 7, 11, 14], sus2: [0, 2, 7], sus4: [0, 5, 7], six: [0, 4, 7, 9], dom7b9: [0, 4, 7, 10, 13], dim: [0, 3, 6] };
 
 // key: midi of the tonic (pad register ~ octave 4). prog: [[semitones from key, quality]] per bar.
 // pre: chord used for the bar before the final resolution. final: closing chord quality.
@@ -258,6 +259,7 @@ const MOOD_DEF = {
   playful: { bpm: 112, key: 65, prog: [[0, 'maj'], [9, 'min7'], [2, 'min7'], [7, 'dom7']], pre: [7, 'dom7'], final: 'six', reverb: 1.4, wet: 0.18, swing: 0.14, scale: [0, 2, 4, 7, 9], trim: 1.15 },
   noir: { bpm: 84, key: 57, prog: [[0, 'min9'], [5, 'min9'], [8, 'maj7'], [7, 'dom7b9']], pre: [7, 'dom7b9'], final: 'min9', reverb: 2.2, wet: 0.3, swing: 0.33, scale: [0, 3, 5, 7, 10], trim: 1.6 },
   epic: { bpm: 92, key: 60, prog: [[0, 'min'], [8, 'maj'], [3, 'maj'], [10, 'maj']], pre: [7, 'maj'], final: 'min', reverb: 3.0, wet: 0.34, swing: 0, scale: [0, 2, 3, 5, 7, 8, 10] },
+  groove: { bpm: 102, key: 64, prog: [[0, 'min9'], [5, 'dom9'], [0, 'min9'], [5, 'dom9'], [8, 'maj9'], [10, 'six'], [0, 'min9'], [5, 'dom9']], pre: [10, 'six'], final: 'min9', reverb: 1.1, wet: 0.14, swing: 0.16, scale: [0, 2, 3, 5, 7, 9, 10], trim: 1.1 },
 };
 
 /** Close voicing of a chord around a center pitch, for smooth voice leading. */
@@ -361,6 +363,23 @@ class Score {
     if (pan) { const p = c.createStereoPanner(); p.pan.value = pan; g.connect(p); dest.add(p); } else dest.add(g);
     o.start(t); o.stop(end + r + 0.02);
   }
+  /** Bass guitar: a clean sub under a filtered, slightly driven body with a short finger attack. `slide` starts below the note. */
+  bassNote(midi, t, dur, gain, dest, { bright = 1, slide = 0 } = {}) {
+    t -= this.t0;
+    const c = this.ctx, f = mtof(midi), end = t + dur, out = new Mix(c), g = c.createGain();
+    const tune = (o, hz) => { if (slide) { o.frequency.setValueAtTime(hz * Math.pow(2, -slide / 12), t); o.frequency.exponentialRampToValueAtTime(hz, t + 0.07); } else o.frequency.value = hz; };
+    const sub = c.createOscillator(), sg = c.createGain(); sub.type = 'sine'; tune(sub, f); sg.gain.value = 0.6; sub.connect(sg); out.add(sg);
+    const body = c.createOscillator(), lp = c.createBiquadFilter(), bg = c.createGain(); body.type = 'sawtooth'; tune(body, f);
+    lp.type = 'lowpass'; lp.Q.value = 2.2; lp.frequency.setValueAtTime(600 + 2200 * bright, t); lp.frequency.setTargetAtTime(380 + 320 * bright, t + 0.012, 0.07);
+    bg.gain.value = 0.72; body.connect(lp).connect(bg); out.add(bg);
+    const snap = c.createOscillator(), ng = c.createGain(); snap.type = 'triangle'; snap.frequency.value = f * 4;
+    ng.gain.setValueAtTime(0.28 * bright, t); ng.gain.setTargetAtTime(0, t, 0.018); snap.connect(ng); out.add(ng);
+    out.connect(g);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.004); g.gain.setTargetAtTime(gain * 0.62, t + 0.004, 0.16);
+    g.gain.setValueAtTime(gain * (0.62 + 0.38 * Math.exp(-(dur - 0.004) / 0.16)), end); g.gain.linearRampToValueAtTime(0, end + 0.035);
+    dest.add(g);
+    for (const o of [sub, body, snap]) { o.start(t); o.stop(end + 0.05); }
+  }
   /** FM electric piano note. */
   epiano(midi, t, dur, gain, dest, pan = 0) {
     t -= this.t0;
@@ -445,8 +464,8 @@ function* arrange(S, mood, duration) {
   const tail = Math.min(Math.max(1.6, bar * 0.75), Math.max(0.8, duration * 0.45));
   const nBars = Math.max(0, Math.floor((duration - tail) / bar));
   const endT = nBars * bar; // final resolution lands on a downbeat
-  const introBars = nBars >= 8 ? 2 : nBars >= 4 ? 1 : 0;
-  const buildBars = nBars >= 10 ? 4 : nBars >= 5 ? 2 : nBars >= 2 ? 1 : 0;
+  const introBars = nBars >= 8 && mood !== 'groove' ? 2 : nBars >= 4 ? 1 : 0;
+  const buildBars = nBars >= 10 && mood !== 'groove' ? 4 : nBars >= 5 ? 2 : nBars >= 2 ? 1 : 0;
   const level = (b) => (b < introBars ? 1 : b < introBars + buildBars ? 2 : 3);
   const sw = (i) => (i % 2 === 1 ? def.swing * step * (mood === 'noir' ? 2 : 1) : 0); // swing odd steps
   const swing8 = (i8) => (i8 % 2 === 1 ? def.swing * beat * 0.5 : 0);
@@ -584,6 +603,35 @@ function* arrange(S, mood, duration) {
         if (b === introBars + buildBars) S.hit('crash', t0, 0.35, drums);
       }
       if (fill) for (let i = 0; i < 16; i++) S.hit('snare', t0 + i * step, 0.08 + 0.4 * (i / 16) ** 2, drums);
+    } else if (mood === 'groove') {
+      // Everything locks to lightly swung sixteenths. Kick and bass share accents, and nothing plays four on the floor.
+      const at = (i) => t0 + i * step + sw(i), low = root - 36 < 27 ? root - 24 : root - 36, even = b % 2 === 0, turn = b % 4 === 3;
+      const up = Q[qual][2], sev = qual === 'six' ? 9 : Q[qual][3];
+      const line = even
+        ? [[0, 0, 2.6], [3, 0, 0.8], [6, 12, 0.9], [7, sev, 1.2], [10, 0, 1.6], [12, up, 0.8], [14, sev, 1.4]]
+        : [[0, 0, 2.2], [3, 12, 0.7], [4, 0, 1.4], [7, up, 1.0], [8, sev, 1.4], [11, 0, 1.6], [14, 2, 0.8], [15, 4, 0.8]];
+      line.forEach(([i, iv, len], k) => { S.bassNote(low + iv, at(i), len * step, vel(iv === 12 ? 0.23 : 0.3, 0.12), bass, { bright: iv === 12 ? 1.1 : 0.75, slide: k === 0 && turn ? 2 : 0 }); });
+      // electric piano: short stabs off the beat, with one held chord to breathe
+      const stabs = even ? [[2, 0.8], [5, 0.8], [10, 4.5]] : [[2, 0.8], [6, 2.4], [13, 0.8]];
+      for (const [i, len] of stabs) notes.forEach((m, k) => S.epiano(m, at(i) + k * 0.006, len * step, vel(0.1), keys, (k - 2) * 0.22));
+      for (const i of [0, 2, 4, 6, 7, 8, 10, 12, 14, 15]) S.hit('hat', at(i), vel(i % 4 === 2 ? 0.46 : i % 2 ? 0.2 : 0.32), drums);
+      S.hit('rim', at(4), L === 1 ? 0.3 : 0.12, drums); S.hit('rim', at(12), L === 1 ? 0.3 : 0.12, drums);
+      for (const [i, g] of even ? [[0, 0.85], [7, 0.45], [10, 0.7]] : [[0, 0.85], [3, 0.4], [8, 0.6], [11, 0.5]]) S.hit('kick', at(i), g, drums);
+      if (L >= 2) {
+        for (const i of [4, 12]) { S.hit('snare', at(i), vel(0.62, 0.08), drums); S.hit('clap', at(i) + 0.006, 0.4, drums); }
+        for (const i of even ? [9] : [6, 9]) S.hit('snare', at(i), vel(0.09), drums); // ghost notes
+        for (let i = 0; i < 16; i++) S.hit('shaker', at(i), vel(i % 4 === 0 ? 0.24 : 0.14), drums);
+        // muted guitar, panned, answering the bass
+        for (const i of even ? [1, 4, 9, 12] : [1, 5, 9, 10]) notes.slice(-3).forEach((m, k) => S.pluck(m + 12, at(i) + k * 0.004, step * 0.45, vel(0.15), pluck, { bright: 0.8, sustain: 0.985, lp: 5200 }));
+      }
+      if (L === 3) {
+        S.pad(notes.map((m) => m + 12), t0, bar - 0.05, { gain: 0.011, lp: 2400, a: 0.25, r: 0.5, dest: pad });
+        if (turn) S.hit('ohat', at(14), 0.16, drums);
+        // a two bar hook that repeats, so there is something to remember
+        const sc = def.scale, hook = even ? [[0, 4], [3, 6], [6, 7], [10, 4]] : [[2, 3], [4, 4], [7, 2]];
+        for (const [i, d] of hook) { const m = key + 12 + sc[d % 7] + 12 * Math.floor(d / 7); S.marimba(m, at(i), vel(0.13), fx, 0.22); S.osc(m, at(i), step * 1.3, { type: 'triangle', gain: 0.034, a: 0.004, d: 0.12, s: 0.35, r: 0.08, lp: 2600, pan: 0.22, dest: fx }); }
+      }
+      if (fill) for (const [i, g] of [[10, 0.25], [11, 0.3], [13, 0.4], [14, 0.5], [15, 0.6]]) S.hit(i < 13 ? 'tom' : 'snare', at(i), g * 0.8, drums);
     }
 
     if (pumpOn && L >= 2) for (let q = 0; q < 4; q++) { const t = t0 + q * beat - S.t0; pump.gain.setValueAtTime(1, t); pump.gain.linearRampToValueAtTime(0.45, t + 0.012); pump.gain.setTargetAtTime(1, t + 0.04, beat * 0.22); }
@@ -595,10 +643,10 @@ function* arrange(S, mood, duration) {
   const fin = voice(key, def.final, key + 2), fRoot = ((key - 24) % 12) + 36, ringLen = Math.max(0.6, duration - endT);
   S.pad(fin, endT, ringLen, { gain: 0.05, lp: 1600, a: endT === 0 ? 0.4 : 0.08, r: 0.6, vib: mood === 'cinematic' || mood === 'epic' ? 6 : 0, dest: pad });
   S.osc(fRoot, endT, ringLen, { type: 'sine', gain: 0.2, a: 0.01, d: 0.8, s: 0.6, r: 0.4, dest: bass });
-  if (mood === 'calm' || mood === 'noir') fin.forEach((m, k) => S.epiano(m, endT + k * 0.03, ringLen, 0.07, keys, (k - 1.5) * 0.2));
+  if (mood === 'calm' || mood === 'noir' || mood === 'groove') fin.forEach((m, k) => S.epiano(m, endT + k * 0.03, ringLen, 0.07, keys, (k - 1.5) * 0.2));
   else if (mood === 'playful') fin.forEach((m, k) => S.marimba(m + 12, endT + k * 0.05, 0.12, keys, (k - 1.5) * 0.2));
   else fin.forEach((m, k) => S.pluck(m + 12, endT + k * 0.02, Math.min(1.3, ringLen), 0.1, pluck, { bright: 0.5, sustain: 0.997 }));
-  const hitName = { pulse: 'kick', calm: 'softkick', tense: 'boom', uplift: 'kick', cinematic: 'boom', playful: 'kick', noir: 'softkick', epic: 'taiko' }[mood];
+  const hitName = { pulse: 'kick', calm: 'softkick', tense: 'boom', uplift: 'kick', cinematic: 'boom', playful: 'kick', noir: 'softkick', epic: 'taiko', groove: 'kick' }[mood];
   if (endT > 0) S.hit(hitName, endT, 0.8, drums);
   if (endT > 0 && mood !== 'calm' && mood !== 'noir') S.hit('crash', endT, 0.22, drums);
   if (mood === 'noir' && endT > 0) S.hit('ride', endT, 0.3, drums);
@@ -747,11 +795,12 @@ export async function renderSoundtrack({ duration, mood = 'pulse', seed = 1, cue
     const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; const g = ctx.createGain(); g.gain.value = 0.9; s.connect(g); musicMix.add(g); s.start(0);
   }
   // sfx
-  const sfxOut = ctx.createGain(); sfxOut.gain.value = sfxVol * 0.8; source(sfxL, sfxR).connect(sfxOut); masterMix.add(sfxOut);
-  const sfxVerb = ctx.createGain(); sfxVerb.gain.value = 0.12; sfxOut.connect(sfxVerb); reverbMix.add(sfxVerb);
+  const sfxOut = ctx.createGain(); sfxOut.gain.value = sfxVol * 0.8; source(sfxL, sfxR).connect(sfxOut);
+  const sfxVoiceDuck = ctx.createGain(); sfxOut.connect(sfxVoiceDuck); masterMix.add(sfxVoiceDuck);
+  const sfxVerb = ctx.createGain(); sfxVerb.gain.value = 0.12; sfxVoiceDuck.connect(sfxVerb); reverbMix.add(sfxVerb);
   scheduleDuck(sfxDuck.gain, sfxVol > 0.05 ? ducks : []);
 
-  // voice-over: mixed at 0 s, with the music ducked under speech
+  // voice-over: mixed at 0 s, with the music and the effects ducked under speech
   voiceDuck.gain.setValueAtTime(1, 0);
   if (voice && typeof voice.getChannelData === 'function' && voice.length > 0) {
     const s = ctx.createBufferSource(); s.buffer = voice; const g = ctx.createGain(); g.gain.value = clamp(Number(voiceGain), 0, 2) * 0.9;
@@ -766,9 +815,11 @@ export async function renderSoundtrack({ duration, mood = 'pulse', seed = 1, cue
       const active = b > a && Math.sqrt(sum / (b - a)) > 0.02;
       const t = a / vsr;
       if (active && open < 0) open = t;
-      if ((!active || w === steps) && open >= 0) { vIntervals.push([open, t + 0.15, 0.42]); open = -1; }
+      if ((!active || w === steps) && open >= 0) { vIntervals.push([open, t + 0.15, 0.22]); open = -1; }
     }
-    scheduleDuck(voiceDuck.gain, vIntervals.filter((v) => v[0] < dur), 0.06, 0.45);
+    const speech = vIntervals.filter((v) => v[0] < dur);
+    scheduleDuck(voiceDuck.gain, speech, 0.06, 0.45);
+    scheduleDuck(sfxVoiceDuck.gain, speech.map(([a, b]) => [a, b, 0.35]), 0.06, 0.3);
   }
 
   // close every junction (build order does not affect the result)

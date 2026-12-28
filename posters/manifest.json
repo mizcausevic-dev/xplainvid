@@ -248,6 +248,11 @@
     "hero": "87362f403d423500",
     "sample-launch": "d59345a4df1cf17a",
     "sample-fix": "be536b2264bbae55",
-    "sample-privacy": "97ebd7c663936ab7"
+    "sample-privacy": "97ebd7c663936ab7",
+    "sample-html-previewww": "9b258e3761f266ae",
+    "sample-agent-trace-normalizer": "82ec349f21170f94",
+    "sample-mcp-kinetic-gain": "17373e5229d4fc2e",
+    "sample-aeo-sdk-go": "ee2157e465c92b69",
+    "sample-aeo-visualizer": "9a219b8f169ad9d5"
   }
 }

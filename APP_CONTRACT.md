@@ -16,7 +16,7 @@ and must work from any sub-path (GitHub Pages project sites): only relative URLs
 
 ### engine/audio.js (owner: studio agent)
 ```js
-export const MOODS = ['pulse','calm','tense','uplift','cinematic','playful','noir','epic'];
+export const MOODS = ['pulse','calm','tense','uplift','cinematic','playful','noir','epic','groove'];
 export const SFX_IDS = ['whoosh','pop','click','type','impact','riser','ding','glitch','cash','tick','swell','thud','shutter'];
 // Deterministic procedural soundtrack via OfflineAudioContext. Same inputs => same samples.
 export async function renderSoundtrack({ duration, mood = 'pulse', seed = 1, cues = [] /* [{t, id, gain?}] */,
@@ -95,7 +95,8 @@ AI" go through `validateProject`, and their `origin` marks are dropped.
 - `captionPlan(..., logo)`: pass `true` when a logo is shown, so a caption leaves its corner alone. `logoPlace` returns null when there is no room.
 
 ## URL conventions
-- Release notes dialog: `studio.html#release`.
+- Release notes dialog: `studio.html#release`. The home page hands its notes over in `sessionStorage['xv.notes']`; Studio reads them once and clears them.
+- Sample videos: `app/samples.js`, played by `app/shows.js` on the home page (first three) and `release-videos.html` (all). Each needs a `source` and may only say what that source says.
 - Gallery deep link: `index.html#style=<id>` (optionally `&aspect=9:16&p=<base64url payload>`) opens the preview modal.
 - Studio: `studio.html#project=<base64url project JSON>` or `studio.html#style=<id>&p=<payload>` (seeds a 1-scene project).
 - Thumbnails: `thumbs.html#style=<id>&t=<seconds>`.

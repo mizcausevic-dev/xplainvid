@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planRelease, RELEASE_MAX } from '../engine/release.js';
+import { planRelease, RELEASE_MAX, RELEASE_MOOD } from '../engine/release.js';
 import { scenesFromPlan } from '../engine/script.js';
 import { brandScene, cleanBrand, cleanKit } from '../engine/brand.js';
 import { emptyProject, posterTime, validateProject } from '../engine/compose.js';
@@ -59,7 +59,7 @@ if (o.strict) {
   if (need.length) die(`--strict: the notes do not give ${need.join(', ')}.`);
 }
 let scenes = scenesFromPlan(plan); if (kit) scenes = scenes.map((s) => brandScene(s, kit));
-const { project } = validateProject({ ...emptyProject(), title: [release.name, release.version].filter(Boolean).join(' ') || 'Release video', scenes, ...(kit && { brand: cleanBrand(kit) }) });
+const { project } = validateProject({ ...emptyProject(), title: [release.name, release.version].filter(Boolean).join(' ') || 'Release video', audio: { ...emptyProject().audio, mood: RELEASE_MOOD }, scenes, ...(kit && { brand: cleanBrand(kit) }) });
 if (o.fps) project.fps = Number(o.fps);
 
 const out = resolve(o['out-dir'] || join(HERE, '../out/release')); mkdirSync(out, { recursive: true });

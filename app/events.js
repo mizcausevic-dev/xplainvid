@@ -5,7 +5,7 @@
 //   style_previewed { style, surface }   studio_opened {}            cli_copied { style }     json_copied { style }
 //   link_copied { style }                mp4_exported { source, style?, ext }       props_edited { source, style }
 //   notes_opened { own }                 sample_played { sample }  sample_opened { sample }
-//   preset_opened { preset }             offer_clicked {}
+//   preset_opened { preset }             offer_clicked { place? }
 export function track(name, detail = {}) {
   try {
     dispatchEvent(new CustomEvent('xplainvid:event', { detail: { name, ...detail } }));
