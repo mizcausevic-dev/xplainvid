@@ -32,7 +32,16 @@ jobs:
           echo "tag=v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
           nproc
 
+      - name: Probe (temporary)
+        run: |
+          lscpu | grep -E "Model name|^CPU|Thread|MHz|L3"; free -g | head -2
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.66.1 >/dev/null && npx --no-install playwright install --with-deps chromium >/dev/null
+          node tools/release.mjs --notes CHANGELOG.md --name XplainVid --tag v1.1.0 --plan --out-dir /tmp/plan
+          timeout 900 node tools/probe.mjs /tmp/plan/project.json
+
       - name: Release notes to video
+        if: false
         uses: ./
         with:
           notes: ${{ steps.notes.outputs.body }}
