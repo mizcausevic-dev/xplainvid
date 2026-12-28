@@ -947,7 +947,7 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     await page.goto(`${srv.url}/index.html`); await page.click('#offer-link'); await page.waitForURL(/release-videos\.html$/); await page.waitForSelector('.show:nth-child(5)');
     assert.equal(await page.locator('.show-tag', { hasText: 'Sample' }).count(), 5); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
     assert.deepEqual(await page.locator('.show-source').evaluateAll((a) => a.map((x) => x.href)), SAMPLES.map((x) => x.source.url));
-    assert.ok(!/[$€£]\s?\d/.test(await page.textContent('main')), 'no price until Miz sets one'); assert.equal(await page.evaluate(() => new Set([...document.querySelectorAll('[data-ask]')].map((a) => a.href)).size), 1);
+    assert.ok(!/[$€£]\s?\d/.test(await page.textContent('main')), 'no price until Miz sets one'); assert.deepEqual(await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-ask]')].map((a) => a.href))]), ['https://www.linkedin.com/company/kinetic-gain/'], 'both buttons open the page Miz chose');
     await page.locator('[data-ask]').first().click(); assert.ok(await page.evaluate(() => window.seen.includes('offer_clicked')));
     await page.click('#themeBtn'); assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
     await page.click('.show[data-id="aeo-sdk-go"] .show-play'); await page.waitForSelector('.show[data-id="aeo-sdk-go"].is-live'); await page.click('.show[data-id="aeo-sdk-go"] .show-play'); assert.equal(await page.locator('.show canvas').count(), 0);
