@@ -80,7 +80,9 @@ runs:
         [ "$PRERELEASE" = true ] && args+=(--prerelease)
         printf '%s' "$NOTES" | node "$ACTION_DIR/tools/release.mjs" "${args[@]}"
 
+    # Also after a failure or a time limit: the shapes that were finished are still worth having.
     - name: Upload the videos
+      if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}

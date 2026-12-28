@@ -4,14 +4,11 @@
 import { randomBytes } from 'node:crypto';
 import { startServer } from './serve.mjs';
 
-/** Launch flags that give headless Chromium a working (software) WebGL (same as tools/pw.mjs). */
-const GL_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'];
-
 export class SessionError extends Error { constructor(msg, code = 1) { super(msg); this.name = 'SessionError'; this.code = code; } }
 
-/** Load Playwright's chromium lazily so `--list`/`--describe` work without it. */
+/** Load Playwright's chromium and the launch flags (tools/pw.mjs) lazily so `--list`/`--describe` work without it. */
 export async function loadChromium() {
-  try { const m = await import('./pw.mjs'); if (!m.chromium) throw new Error('no chromium export'); return m.chromium; }
+  try { const m = await import('./pw.mjs'); if (!m.chromium) throw new Error('no chromium export'); return m; }
   catch (e) { throw new SessionError('Playwright is not installed. Install it with:\n  npm i --no-save playwright && npx playwright install chromium\n(or set NODE_PATH to a global install).', 3); }
 }
 
@@ -31,7 +28,7 @@ export async function openSession({ verbose = false, browsers: nBrowsers = 1 } =
     req.on('error', () => res.writeHead(400).end());
   };
   const { server, url } = await startServer(0, { onPost });
-  const chromium = await loadChromium();
+  const { chromium, GL_ARGS } = await loadChromium();
   let browsers;
   try { browsers = await Promise.all(Array.from({ length: Math.max(1, nBrowsers) }, () => chromium.launch({ args: GL_ARGS }))); }
   catch (e) { server.close(); throw new SessionError(`Could not launch Chromium: ${String(e.message).split('\n')[0]}\nRun: npx playwright install chromium`, 3); }

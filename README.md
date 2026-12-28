@@ -120,6 +120,7 @@ jobs:
           notes: ${{ github.event.release.body }}
           title: ${{ github.event.release.name }}
           tag: ${{ github.event.release.tag_name }}
+          prerelease: ${{ github.event.release.prerelease }}
           # brand: .github/brandkit.json   needs a checkout step first, see .github/workflows/release-video.yml
 ```
 

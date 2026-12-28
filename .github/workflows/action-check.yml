@@ -1,0 +1,42 @@
+# Runs the release video Action itself whenever a pull request changes something it depends on, with the notes of the
+# newest version in CHANGELOG.md. The finished videos are attached to the run.
+name: Action check
+
+on:
+  pull_request:
+    paths: [action.yml, tools/**, engine/**, .github/workflows/action-check.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the newest notes
+        id: notes
+        run: |
+          mark="end-$(openssl rand -hex 12)"
+          { echo "body<<$mark"; awk '/^## /{n++; next} n==1' CHANGELOG.md; echo "$mark"; } >> "$GITHUB_OUTPUT"
+          echo "tag=v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+          nproc
+
+      - name: Release notes to video
+        uses: ./
+        with:
+          notes: ${{ steps.notes.outputs.body }}
+          title: XplainVid
+          tag: ${{ steps.notes.outputs.tag }}
+          artifact-name: action-check
+          retention-days: 7
