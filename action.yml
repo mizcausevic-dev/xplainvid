@@ -30,6 +30,9 @@ inputs:
   cta:
     description: Call to action for the last scene.
     default: ''
+  shapes:
+    description: Which videos to make, separated by commas. One shape per job is faster, see .github/workflows/release-video.yml.
+    default: '16:9,9:16,1:1'
   scale:
     description: 1 renders 1080p, 2 renders 4K.
     default: '1'
@@ -68,11 +71,12 @@ runs:
         BRAND: ${{ inputs.brand }}
         CTA: ${{ inputs.cta }}
         PRERELEASE: ${{ inputs.prerelease }}
+        SHAPES: ${{ inputs.shapes }}
         SCALE: ${{ inputs.scale }}
         ACTION_DIR: ${{ github.action_path }}
         OUT: ${{ runner.temp }}/xplainvid-release
       run: |
-        args=(--notes - --out-dir "$OUT" --repo "$REPO" --scale "$SCALE" --strict)
+        args=(--notes - --out-dir "$OUT" --repo "$REPO" --shapes "$SHAPES" --scale "$SCALE" --strict)
         [ -n "$TITLE" ] && args+=(--title "$TITLE")
         [ -n "$TAG" ] && args+=(--tag "$TAG")
         [ -n "$BRAND" ] && args+=(--brand "$BRAND")

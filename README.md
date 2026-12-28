@@ -102,7 +102,7 @@ node tools/release.mjs --notes notes.md --brand brand-kit.json --plan      # onl
 ### GitHub Action
 
 Copy this into `.github/workflows/release-video.yml` of your own repository. Publishing a release then attaches the three
-videos, the thumbnail and the captions to that workflow run, as an artifact.
+videos to that workflow run, one artifact per shape, each with the thumbnail and the captions.
 
 ```yaml
 name: Release video
@@ -114,6 +114,13 @@ jobs:
   video:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: # one machine per shape: they have no graphics card, so a video takes several minutes
+        include:
+          - { shape: '16:9', name: 16x9 }
+          - { shape: '9:16', name: 9x16 }
+          - { shape: '1:1', name: 1x1 }
     steps:
       - uses: mizcausevic-dev/xplainvid@<full commit SHA>   # pin a commit you have looked at
         with:
@@ -121,6 +128,8 @@ jobs:
           title: ${{ github.event.release.name }}
           tag: ${{ github.event.release.tag_name }}
           prerelease: ${{ github.event.release.prerelease }}
+          shapes: ${{ matrix.shape }}
+          artifact-name: release-video-${{ matrix.name }}
           # brand: .github/brandkit.json   needs a checkout step first, see .github/workflows/release-video.yml
 ```
 
@@ -342,7 +351,7 @@ engine/
   audio.js      procedural score + SFX via OfflineAudioContext; WAV encoding; live preview
   export.js     in-browser MP4 export (WebCodecs H.264/AAC + mp4-muxer, VP9 and WebM fallbacks)
 styles/<collection>/<id>.js   one style per file, registered in styles/<collection>/index.js
-tools/      serve.mjs, render.mjs, release.mjs, benchmark.mjs, posters.mjs, catalog.mjs, check-style.mjs, session.mjs
+tools/      serve.mjs, render.mjs, release.mjs, benchmark.mjs, posters.mjs, catalog.mjs, check-style.mjs, check-video.mjs, session.mjs
 tests/      run.mjs (node:test, no dependencies)
 vendor/     three.js, mp4-muxer, fonts (self-hosted)
 ```

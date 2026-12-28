@@ -1,5 +1,5 @@
 # Runs the release video Action itself whenever a pull request changes something it depends on, with the notes of the
-# newest version in CHANGELOG.md. The finished videos are attached to the run.
+# newest version in CHANGELOG.md, then checks size, length, picture and sound. The finished videos are attached to the run.
 name: Action check
 
 on:
@@ -17,7 +17,14 @@ concurrency:
 jobs:
   video:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shape: '16:9', name: 16x9 }
+          - { shape: '9:16', name: 9x16 }
+          - { shape: '1:1', name: 1x1 }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,22 +37,16 @@ jobs:
           mark="end-$(openssl rand -hex 12)"
           { echo "body<<$mark"; awk '/^## /{n++; next} n==1' CHANGELOG.md; echo "$mark"; } >> "$GITHUB_OUTPUT"
           echo "tag=v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
-          nproc
-
-      - name: Probe (temporary)
-        run: |
-          lscpu | grep -E "Model name|^CPU|Thread|MHz|L3"; free -g | head -2
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
-          npm install --no-save --no-package-lock --ignore-scripts playwright@1.66.1 >/dev/null && npx --no-install playwright install --with-deps chromium >/dev/null
-          node tools/release.mjs --notes CHANGELOG.md --name XplainVid --tag v1.1.0 --plan --out-dir /tmp/plan
-          timeout 900 node tools/probe.mjs /tmp/plan/project.json
 
       - name: Release notes to video
-        if: false
         uses: ./
         with:
           notes: ${{ steps.notes.outputs.body }}
           title: XplainVid
           tag: ${{ steps.notes.outputs.tag }}
-          artifact-name: action-check
+          shapes: ${{ matrix.shape }}
+          artifact-name: action-check-${{ matrix.name }}
           retention-days: 7
+
+      - name: Check the finished video
+        run: node tools/check-video.mjs "$RUNNER_TEMP/xplainvid-release"
