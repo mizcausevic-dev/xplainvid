@@ -105,10 +105,54 @@ const pairIn = (text) => {
 // the newer end of a compare link, or a release link
 const TAG = /https?:\/\/\S+\/(?:compare\/\S+?\.\.\.|releases\/tag\/)(v?\d+\.\d+[\w.-]*?)(?=[)\s>\]]|$)/iu;
 const REPO = /https?:\/\/(github\.com|gitlab\.com|codeberg\.org)\/([\w.-]+)\/([\w.-]+)/iu;
+const repoOf = (text) => { const m = REPO.exec(text); return m && { host: m[1].toLowerCase(), owner: m[2], name: m[3].replace(/\.git$|\.$/, '') }; };
+const sameRepo = (a, b) => !!a && !!b && `${a.host}/${a.owner}/${a.name}`.toLowerCase() === `${b.host}/${b.owner}/${b.name}`.toLowerCase();
+const letters = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/**
+ * The repository these notes belong to. Notes also link to other people's projects, such as a dependency, and the video
+ * must never send anyone there. So a link counts only when it is the notes' own changelog link, names the product, is the
+ * author link GitHub adds after a change, or stands on a line of its own.
+ */
+function ownRepo(lines, product) {
+  const alone = [], named = [], credits = new Map();
+  for (const line of lines) {
+    const m = repoOf(line); if (!m) continue;
+    if (/^\s*\**\s*full changelog/iu.test(line)) return m;
+    if (product && letters(m.name) === letters(product)) named.push(m);
+    if (/\bby\s+@[\w-]+(?:\[bot\])?.*\sin\s+https?:\S+\/pull\/\d+\s*$/iu.test(line)) { const k = `${m.host}/${m.owner}/${m.name}`; credits.set(k, { m, n: (credits.get(k)?.n || 0) + 1 }); }
+    if (/^\s*<?https?:\/\/\S+>?\s*$/u.test(line)) alone.push(m);
+  }
+  const top = [...credits.values()].sort((a, b) => b.n - a.n)[0]?.m;
+  return named[0] || top || (alone.length && alone.every((m) => sameRepo(m, alone[0])) ? alone[0] : null);
+}
+
+/** The product's own site, when its address stands alone on a line and carries the product's name. */
+function ownSite(lines, product) {
+  const key = letters(product); if (key.length < 3) return '';
+  for (const line of lines) { const m = /^\s*<?https?:\/\/([\w.-]+)(\/[^\s>]*)?>?\s*$/iu.exec(line); if (m && !repoOf(line) && letters(m[1]).includes(key)) return `${m[1].toLowerCase()}${m[2] || ''}`.replace(/\/$/, ''); }
+  return '';
+}
+
+// Who can have this release. Only the title, the version and the opening lines count: "Fix the beta banner" is a change.
+const STAGE = /\b(?:(private|closed|internal|invite[- ]only|limited|public|open|early)[\s-]+)?(beta|alpha|preview|early access|release candidate)\b/iu;
+const LEFT_STAGE = /\b(?:out of|leaves|leaving|left|exits?|exiting|graduat\w+ from|no longer in|after (?:a|the|our|months of|weeks of))\s+(?:\w+\s+){0,2}(?:beta|alpha|preview|early access)\b|\b(?:beta|alpha|preview) (?:is over|has ended|ends)\b|\bgenerally available\b|\bgeneral availability\b/iu;
+const STAGE_TAG = /\d[.-]?(?:(alpha|beta|preview)|(rc))(?:[.-]?\d+)*\b/iu;
+const CLOSED_WORDS = /\b(?:internal (?:only|release|build)|invite[- ]only|invited (?:teams|users|customers|testers|people)|by invitation|not (?:yet )?(?:public|publicly available|available yet)|do not (?:share|publish|distribute)|confidential|under embargo)\b/iu;
+const CLOSED = /^(?:private|closed|internal|invite[- ]only|limited)$/iu;
+/** { label: 'private beta', closed: true }, or null for a normal release. */
+function readStage(version, title, intro, prerelease) {
+  const text = `${title}. ${intro}`; if (LEFT_STAGE.test(text)) return null;
+  const m = STAGE.exec(text), tag = STAGE_TAG.exec(version) || STAGE_TAG.exec(title);
+  const closed = CLOSED.test(m?.[1] || '') || CLOSED_WORDS.test(text);
+  const kind = m ? m[2].toLowerCase() : tag ? (tag[2] ? 'release candidate' : tag[1].toLowerCase()) : '';
+  if (!kind) return prerelease && !closed ? { label: 'pre-release', closed } : closed ? { label: 'limited release', closed } : null;
+  return { label: m?.[1] && !/^early$/iu.test(m[1]) ? `${m[1].toLowerCase()} ${kind}` : kind, closed };
+}
 
 /**
- * Read release notes. `over` holds what the user already said: { name, version, url, cta }.
- * Returns { name, version, summary, changes, change, code, command, url, action, skipped }.
+ * Read release notes. `over` holds what the user already said: { name, version, url, repo, cta, prerelease }. `repo` is the address the
+ * release came from; it beats every link inside the notes, and `url` beats it.
+ * Returns { name, version, summary, changes, change, code, command, url, action, stage, linkSkipped, skipped }.
  */
 export function readRelease(markdown, over = {}) {
   const src = String(markdown ?? '').slice(0, RELEASE_MAX).replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '');
@@ -142,12 +186,14 @@ export function readRelease(markdown, over = {}) {
 
   // name and version: what the user typed wins, then the title, then the repository address
   const title = titles[0] || '', firstLine = title || plain(all.find((l) => l.trim()) || '');
-  const version = squash(over.version) || VERSION.exec(titles.join(' '))?.[1] || NUMBERED.exec(title)?.[1] || VERSION.exec(firstLine)?.[1] || TAG.exec(src)?.[1] || '';
-  const repo = REPO.exec(src), own = VERSION.exec(title)?.[1], rest = [version, own].filter(Boolean).reduce((s, v) => s.replace(v, ' '), title); // the tag and the title can write it differently
+  const titled = squash(over.version) || VERSION.exec(titles.join(' '))?.[1] || NUMBERED.exec(title)?.[1] || VERSION.exec(firstLine)?.[1] || '';
+  const heading = squash(over.name) || bare(title.replace(titled, ' ').split(/\s*(?::|\s[–—-]\s)\s*/u)[0]);
+  const repo = repoOf(over.repo || '') || ownRepo(all, heading), tagged = all.map((l) => TAG.exec(l)).find((m) => m && (!repo || sameRepo(repoOf(m[0]), repo)));
+  const version = titled || (repo && tagged?.[1]) || '', own = VERSION.exec(title)?.[1], rest = [version, own].filter(Boolean).reduce((s, v) => s.replace(v, ' '), title); // the tag and the title can write it differently
   const lead = bare(squash(rest.replace(/[[\]()]/g, ' ').replace(/\b(?:release notes?|changelog|release|released|version|is out|is here|now available|announcing|introducing)\b/giu, ' ').replace(/\b\d{4}-\d\d-\d\d\b/g, ' ')).replace(/^[\s:–—,-]+/u, ''));
   const [left, right] = lead.split(/\s*(?::|\s[–—-]\s)\s*/u);
   const guess = title && left && left.split(' ').length <= 3 && left.length <= 24 && /^[\p{L}@]/u.test(left) && !/^(?:changes|notes|updates?|unreleased|the|a|an)\b/iu.test(left) ? left : '';
-  const name = squash(over.name) || guess || (repo ? repo[3].replace(/\.git$/, '') : '');
+  const name = squash(over.name) || guess || (repo ? repo.name : '');
   const introText = plain(intro.join(' ')), firstSentence = introText.match(/^.+?[.!?](?=\s|$)/u)?.[0] || introText;
   const summary = upFirst(bare(guess && right ? right : !guess && lead && lead !== name ? lead : firstSentence));
 
@@ -157,8 +203,9 @@ export function readRelease(markdown, over = {}) {
   const code = codes.find((c) => c.kind === 'diff') || codes.find((c) => c.kind === 'code') || null, command = codes.find((c) => c.kind === 'install' && c.command.length <= 48)?.command || '';
   const ranked = changes.filter((c) => c.kind !== 'chore' && c.kind !== 'skip').map((c) => ({ ...c, rank: weightOf(c.kind) + (c.bold ? 2 : 0) + (/\d/.test(c.text) ? 0.5 : 0) + (c.text.length > 120 && !c.bold ? -1 : 0) - c.order * 0.15 })).sort((a, b) => b.rank - a.rank);
   const pool = ranked.length ? ranked : changes.map((c) => ({ ...c, rank: 0 }));
-  const url = squash(over.url).replace(/^https?:\/\//i, '').replace(/\/$/, '') || (repo ? `${repo[1].toLowerCase()}/${repo[2]}/${repo[3].replace(/\.git$/, '')}` : '');
-  return { name, version, summary, changes: pool, change, code, command, url, action: squash(over.cta), skipped: changes.length - Math.min(3, pool.length) };
+  const url = squash(over.url).replace(/^https?:\/\//i, '').replace(/\/$/, '') || (over.repo ? '' : ownSite(all, name)) || (repo ? `${repo.host}/${repo.owner}/${repo.name}` : '');
+  const stage = readStage(version, titles.join('. '), introText, over.prerelease === true), other = !url && all.map(repoOf).find(Boolean);
+  return { name, version, summary, changes: pool, change, code, command, url, action: squash(over.cta), stage, linkSkipped: other ? `${other.host}/${other.owner}/${other.name}` : '', skipped: changes.length - Math.min(3, pool.length) };
 }
 
 const BEATS = { hook: 'Version', change: 'Change', change2: 'Before and after', code: 'Code', command: 'Install', cta: 'Call to action' };
@@ -176,8 +223,12 @@ export function planRelease(markdown, over = {}) {
   if (!r.version) missing.push('No version number was found, so the opening does not show one.');
 
   // 1. version hook
-  const opener = what ? `${what} is out` : r.summary || 'A new release is out';
-  const hook = line('hook', what && r.summary ? `${opener}. ${shorten(r.summary, 120).text}.` : `${opener}.`); hook.sentence = opener; add('hook', hook);
+  // A beta is not a launch: say what the notes say, and never tell everybody to get something they cannot have.
+  const stage = r.stage?.label, a = /^[aeiou]/u.test(stage || '') ? 'an' : 'a', inStage = stage && (/release/u.test(stage) ? `is ${a} ${stage}` : `is in ${stage}`);
+  if (r.stage?.closed) missing.push(`The notes describe a ${stage}, so the video does not announce a launch. Check who may see it before you share it.`);
+  const opener = what ? `${what} ${inStage || 'is out'}` : r.summary || (stage ? `This ${inStage}` : 'A new release is out');
+  const repeats = stage && r.summary.toLowerCase().includes(stage) && r.summary.split(' ').length <= what.split(' ').length + 6;
+  const hook = line('hook', what && r.summary && !repeats ? `${opener}. ${shorten(r.summary, 120).text}.` : `${opener}.`); hook.sentence = opener; add('hook', hook);
   if (r.version && plan[0].options[0].style === 'kinetic-stomp') plan[0].options[0].payload.keyword = r.version.slice(0, 20);
 
   // 2. the top three changes: one list when all three fit whole, otherwise a scene each. The before/after gets its own scene.
@@ -199,8 +250,8 @@ export function planRelease(markdown, over = {}) {
   else missing.push('No code, install command or before and after numbers were found, so that scene was left out.');
 
   // 4. call to action
-  const act = bare(r.action) || (what ? `Get ${what}` : 'Read the release notes');
+  const act = bare(r.action) || (!what || r.stage?.closed ? 'Read the release notes' : stage ? `Try ${what}` : `Get ${what}`);
   const cta = line('cta', r.url ? `${act} at ${r.url}.` : `${act}.`, { name: r.name, url: r.url, cta: act }); add('cta', cta);
-  if (!r.url) missing.push('No link was found, so the ending does not show one.');
+  if (!r.url) missing.push(r.linkSkipped ? `The notes link to ${r.linkSkipped}, but nothing says that is your project, so the ending shows no link. Type yours in the link box.` : 'No link was found, so the ending does not show one.');
   return { release: r, plan, missing };
 }

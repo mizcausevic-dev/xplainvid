@@ -76,6 +76,7 @@ Nobody should publish a style's demo copy by accident, so every content field ha
 - `derived`: filled from the user's script. `user`: anything else, including sample text the user chose to keep.
 - A scene may carry `"origin": { "<field key>" | "@caption": "derived" | "kept" }`. `validateProject` drops everything else in it.
   Editing a field removes its mark, and a reset removes them all.
+- The home page's example notes stay sample copy after the planner has read them (`HERO` in `engine/provenance.js`): change both together.
 - `sampleReport(project)` lists what is left. Studio and the gallery show it before export, the CLI prints it, `--strict` fails on it.
 
 `planScript(text)` turns a script into scenes. It is pure and deterministic, and it holds to three rules: every content field is

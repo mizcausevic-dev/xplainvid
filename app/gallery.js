@@ -483,12 +483,20 @@ async function heroGo(index, focus = false) {
   const n = hero.tabs.length, i = ((index % n) + n) % n, at = posterTime(hero.project, i), from = hero.player.comp.timeline[i].start;
   await hero.player.comp.ensure(hero.want ? from + 0.7 : at); hero.player.seek(hero.want ? from + (i ? 0.7 : 0) : at); if (focus) hero.tabs[i].focus();
 }
+/** Nothing to show: take the last video away with everything it left behind, so no old name, scene or JSON can be copied. */
+function clearHero() {
+  hero.player.cancel(); hero.loaded = false; hero.later = false; hero.project = null; hero.say = null; hero.scene = -1; hero.tabs = [];
+  $('hero-tabs').replaceChildren(); $('hero-name').textContent = ''; $('hero-json').textContent = ''; $('hero-coll').textContent = '';
+  $('hero-progress').style.transform = 'scaleX(0)'; $('hero-canvas').setAttribute('aria-label', t('hero.empty'));
+  $('hero-frame').classList.remove('is-ready'); $('hero-frame').classList.add('is-empty'); hero.off(true); syncHero();
+}
 /** Read the box, say what was found, and show it. */
 async function readNotes() {
   const read = hero.read = (hero.read || 0) + 1; // a newer edit makes this one stop
   const text = $('hero-notes').value, own = text.trim() !== HERO_NOTES.trim(), { release, plan } = planRelease(text);
   $('hero-tag').hidden = own; $('hero-clear').hidden = !text;
-  if (!plan.length) { $('hero-status').textContent = t(text.trim() ? 'hero.nothing' : 'hero.empty'); hero.player.cancel(); hero.loaded = false; syncHero(); return; }
+  if (!plan.length) { $('hero-status').textContent = t(text.trim() ? 'hero.nothing' : 'hero.empty'); clearHero(); return; }
+  $('hero-frame').classList.remove('is-empty'); hero.off(false);
   const title = [release.name, release.version].filter(Boolean).join(' ') || t('hero.untitled');
   hero.project = validateProject({ version: 1, title, audio: { mood: RELEASE_MOOD }, scenes: scenesFromPlan(plan) }).project;
   const secs = Math.round(hero.project.scenes.reduce((a, x) => a + x.duration, 0));
@@ -525,6 +533,7 @@ function buildHero() {
   $('hero-frame').setAttribute('role', 'tabpanel');
   $('hero-play').addEventListener('click', () => { hero.want = !hero.want; syncHero(); });
   $('hero-sound').addEventListener('click', async () => { const on = !hero.player.sound; if (on) hero.want = true; await hero.player.setSound(on); syncHero(); });
+  hero.off = (on) => { for (const id of ['hero-play', 'hero-sound', 'hero-props-toggle', 'hero-copy-json']) $(id).disabled = on; if (on) setJson(false); };
   const setJson = (on) => { hero.json = on; $('hero-props').hidden = !on; $('hero-props-toggle').setAttribute('aria-expanded', String(on)); };
   $('hero-props-toggle').addEventListener('click', () => setJson(!hero.json));
   $('hero-copy-json').addEventListener('click', () => copyAction($('hero-json').textContent, 'toast.json'));

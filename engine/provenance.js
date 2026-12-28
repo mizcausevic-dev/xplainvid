@@ -7,7 +7,7 @@
 import { STYLE_MAP } from '../styles/index.js';
 import { STYLE_INTENTS } from '../styles/intents.js';
 import { PRESETS, TEMPLATES } from '../app/presets.js';
-import { SAMPLES } from '../app/samples.js';
+import { HERO_NOTES, SAMPLES } from '../app/samples.js';
 
 export const CAPTION_KEY = '@caption';
 const norm = (v) => String(v ?? '').trim();
@@ -31,6 +31,12 @@ for (const { project } of [...PRESETS, ...TEMPLATES, ...SAMPLES]) for (const s o
   }
 }
 
+// The home page notes about a made-up app. What the planner lifts from them is still demo copy, although it is marked as
+// worked out from the user's words. A phrase that real notes also use ("Offline mode") does not count on its own.
+const flat = (v) => [v].flat().map(norm).join(' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const HERO = ['lumen 3 0', 'lumen example', 'search that keeps up', 'new notebooks are only visible to you', 'everything works on a plane', 'return db scan q', 'return index lookup q', 'instant search private by default offline mode'].map((x) => ` ${x} `);
+const isHero = (value) => { const x = ` ${flat(value)} `; return HERO.some((l) => x.includes(l)); };
+
 /** Is this value (or any item of this list) demo copy? Empty text is a neutral blank, never a sample. */
 function isDemo(style, field, value) {
   const def = style.defaults[field.key], known = placeholders.get(`${style.id}.${field.key}`);
@@ -41,8 +47,8 @@ function isDemo(style, field, value) {
 /** 'sample' | 'derived' | 'user' for one field of a scene. */
 export function fieldState(scene, field) {
   const style = STYLE_MAP[scene.style], mark = scene.origin?.[field.key];
-  if (mark === 'derived') return 'derived';
   if (mark === 'kept') return 'user';
+  if (mark === 'derived') return isHero(scene.payload[field.key]) ? 'sample' : 'derived';
   return isDemo(style, field, scene.payload[field.key]) ? 'sample' : 'user';
 }
 
@@ -50,7 +56,7 @@ export function fieldState(scene, field) {
 export function sampleFields(scene) {
   const style = STYLE_MAP[scene.style]; if (!style) return [];
   const out = contentFields(style).filter((f) => fieldState(scene, f) === 'sample').map((f) => ({ key: f.key, label: f.label }));
-  if (scene.origin?.[CAPTION_KEY] !== 'kept' && placeholderCaptions.has(norm(scene.caption))) out.push({ key: CAPTION_KEY, label: 'Caption' });
+  if (scene.origin?.[CAPTION_KEY] !== 'kept' && (placeholderCaptions.has(norm(scene.caption)) || isHero(scene.caption))) out.push({ key: CAPTION_KEY, label: 'Caption' });
   return out;
 }
 

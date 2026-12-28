@@ -216,6 +216,9 @@ const label = (line) => (line.facts.name && !bare(line.text).toLowerCase().start
 
 const priceTitle = (l) => (l.facts.name && l.facts.prices.some((p) => p.label.includes(l.facts.name)) && l.facts.name.length <= 24 ? `What ${l.facts.name} costs` : 'What it costs');
 
+// A list look has to show the whole list. A look with one headline would show the first item and drop the rest.
+const dropsItems = (line, payload) => line.intent === 'list' && !line.facts.list.items.every((x) => Object.values(payload).flat().some((v) => String(v).toLowerCase().includes(x.toLowerCase())));
+
 const FILL = {
   'kinetic-stomp': (l) => { const s = l.intent === 'cta' ? ctaText(l, 72, 32) : null; const text = s ? s.title : squash(l.sentence); return fits(text, 72) && text.split(' ').length >= 2 ? { sentence: bare(text), keyword: keyword(text), kicker: shortOr(label(l), 28), cta: s ? shortOr(s.sub, 32) : '' } : null; },
   'liquid-glass': (l) => { const h = headline(l, 36, 64); return { kicker: shortOr(label(l), 32), title: h.title, sub: h.sub, label: '' }; },
@@ -322,7 +325,7 @@ export function optionsFor(line, { used = [], src = '' } = {}) {
   for (const id of FILLABLE) {
     if (!table[id]) continue;
     const meta = STYLE_INTENTS[id]; if (meta.topic && !hasTopic(meta.topic, src, line.facts)) continue;
-    const payload = FILL[id](line); if (!payload) continue;
+    const payload = FILL[id](line); if (!payload || dropsItems(line, payload)) continue;
     const back = used.length - used.lastIndexOf(id);
     const tired = used.includes(id) ? (back === 1 ? 4 : back === 2 ? 2 : 0.6) : 0;
     const clipped = Object.values(payload).flat().some((v) => /…$/.test(v)) ? 6 : 0; // a look that fits the whole line beats one that cuts it

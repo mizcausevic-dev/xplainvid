@@ -13,6 +13,7 @@ import { addImage, getImage, imageIds, packImages, unpackImages, remapImages } f
 import { toSrt } from '../engine/srt.js';
 import { zip } from '../engine/zip.js';
 import { saveImage, restoreImages } from './image-store.js';
+import { PROJECT_KEY, createDrafts, newDraftId } from './drafts.js';
 import { createBrandKit, hasKit } from './brand-kit.js';
 import { TEMPLATES } from './presets.js';
 import { track } from './events.js';
@@ -20,13 +21,13 @@ import { exportVideo, probeExport, exportCapabilities, downloadBlob, defaultBitr
 
 const { clamp } = lib;
 const $ = (id) => document.getElementById(id);
-const STORE_KEY = 'xv.studio.project.v1';
 const PREFS_KEY = 'xv.studio.prefs.v1';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
 };
+const drafts = createDrafts(store);
 const COLLECTION_TITLE = Object.fromEntries(COLLECTIONS.map((c) => [c.id, c.title]));
 const TRANSITION_LABEL = { cut: 'Cut', fade: 'Fade', slide: 'Slide', wipe: 'Wipe', zoom: 'Zoom', whip: 'Whip' };
 const CAPTION_LABEL = { bold: 'Bold', minimal: 'Minimal', karaoke: 'Karaoke' };
@@ -73,7 +74,10 @@ let project = emptyProject();
 let sel = 0;            // selected scene index
 let t = 0;              // playhead (s)
 let playing = false;
-let voice = null;       // { buffer, name, url }
+let draftId = '';       // which project this is: it changes when another one takes its place, and Undo brings it back
+let untouched = '';     // an opened link as it arrived; until it is edited there is nothing of the user's to keep
+const voices = new Map(); // draft id -> voice-over, so a recording can never end up in another project's video
+let voice = null;       // { buffer, name, url } of this project
 let readAloud = false;
 let pickerMode = 'add';
 const prefs = (() => { try { return JSON.parse(store.get(PREFS_KEY) || '{}') || {}; } catch { return {}; } })();
@@ -93,7 +97,7 @@ const totalDuration = () => project.scenes.reduce((a, s) => a + s.duration, 0);
 
 // ------------------------------------------------------------------------------------------------ history
 const hist = { past: [], future: [], key: null, at: 0 };
-function snap() { return JSON.stringify({ project, sel }); }
+function snap() { return JSON.stringify({ project, sel, draftId }); }
 /** Apply a change. `key` coalesces rapid edits of the same control into one undo step. */
 function commit(fn, { key = null, scope = 'structure' } = {}) {
   const now = performance.now();
@@ -103,8 +107,17 @@ function commit(fn, { key = null, scope = 'structure' } = {}) {
   changed(scope);
 }
 function restore(json) {
-  const s = JSON.parse(json); project = validateProject(s.project).project; sel = s.sel; hist.key = null;
+  const s = JSON.parse(json); savePending(); project = validateProject(s.project).project; sel = s.sel; hist.key = null; if (s.draftId) useDraft(s.draftId);
   changed('all');
+}
+/** From here on this is project `id`, with the voice-over that belongs to it and no other. */
+function useDraft(id) { draftId = id; voice = voices.get(id) || null; audioDirty = true; drawVoiceWave(); }
+/** Another project takes the place of this one. The old one stays in Earlier projects, with its voice-over while this page is open. */
+function replaceProject(fn, id = newDraftId()) {
+  savePending(); const had = voice;
+  commit((p) => { useDraft(id); delete p.brand; fn(p); }, { scope: 'all' });
+  sel = 0; changed('all');
+  return had && !voice ? ' The voice-over stayed with the earlier project.' : '';
 }
 function undo() { if (!hist.past.length) return; hist.future.push(snap()); restore(hist.past.pop()); announce('Undone'); }
 function redo() { if (!hist.future.length) return; hist.past.push(snap()); restore(hist.future.pop()); announce('Redone'); }
@@ -115,11 +128,14 @@ const editedStyles = new Set();
 function trackEdit(style) { if (!editedStyles.has(style)) { editedStyles.add(style); track('props_edited', { source: 'studio', style }); } }
 
 // ------------------------------------------------------------------------------------------------ change propagation
-const save = debounce(() => {
-  const ok = store.set(STORE_KEY, JSON.stringify(project));
-  saveState = ok ? 'saved' : 'error'; updateSaveState();
-}, 500);
 let saveState = 'saved';
+const save = debounce(() => {
+  const json = JSON.stringify(project), had = drafts.list().length, ok = drafts.save(draftId, project, json === untouched);
+  saveState = ok ? 'saved' : 'error'; updateSaveState();
+  if (drafts.list().length !== had) renderEarlier();
+}, 500);
+/** Write the last half second of edits now, before another project or another page takes over. */
+function savePending() { if (saveState === 'saving') save.flush(); }
 function updateSaveState() {
   const el = $('save-state');
   el.textContent = saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Not saved: browser storage is full or blocked' : 'Saved on this device';
@@ -763,6 +779,7 @@ function renderProjectPane() {
       h('button', { class: 'btn btn-sm', type: 'button', onclick: openShare }, icon('link'), 'Share link')),
     h('p', { class: 'hint', text: 'Projects autosave in this browser. Pictures stay in the file you save. Share links leave them out.' }),
     h('button', { class: 'btn btn-ghost btn-sm danger', type: 'button', onclick: newProject }, icon('trash'), 'Start a new project')));
+  pane.append(earlierGroup());
 }
 function rangeField(label, value, min, max, onInput) {
   const out = h('output', { class: 'counter', text: `${Math.round(value * 100)}%` });
@@ -780,12 +797,15 @@ function setAspect(a) {
 async function loadVoice(file) {
   if (!file) return;
   if (file.size > 250 * 1024 * 1024) return toast('That file is over 250 MB. Try a shorter or compressed recording.');
+  const id = draftId; // another project can be opened while this decodes
   try {
     const buf = await file.arrayBuffer();
     const ctx = new OfflineAudioContext(2, 48000, 48000);
     const decoded = await ctx.decodeAudioData(buf);
-    if (voice?.url) URL.revokeObjectURL(voice.url);
-    voice = { buffer: decoded, name: file.name.slice(0, 80), url: URL.createObjectURL(file) };
+    if (voices.get(id)?.url) URL.revokeObjectURL(voices.get(id).url);
+    voices.set(id, { buffer: decoded, name: file.name.slice(0, 80), url: URL.createObjectURL(file) });
+    if (id !== draftId) return;
+    voice = voices.get(id);
     audioDirty = true; scheduleAudio();
     renderProjectPane(); drawVoiceWave();
     toast(`Voice-over added (${fmtDur(decoded.duration)}). Music will duck under it.`);
@@ -793,7 +813,7 @@ async function loadVoice(file) {
 }
 function removeVoice() {
   if (voice?.url) URL.revokeObjectURL(voice.url);
-  voice = null; audioDirty = true; scheduleAudio(); renderProjectPane(); drawVoiceWave();
+  voices.delete(draftId); voice = null; audioDirty = true; scheduleAudio(); renderProjectPane(); drawVoiceWave();
   toast('Voice-over removed');
 }
 
@@ -853,10 +873,9 @@ function pickStyle(st) {
 const buildTemplate = (tpl) => validateProject(tpl.project).project;
 function applyTemplate(tpl) {
   const p = buildTemplate(tpl);
-  commit((pr) => { delete pr.brand; Object.assign(pr, p); }, { scope: 'all' });
-  sel = 0; changed('all'); seek(sceneLocalPoster(0), { keepPlaying: false });
+  const note = replaceProject((pr) => Object.assign(pr, p)); seek(sceneLocalPoster(0), { keepPlaying: false });
   focusCard(0); // the template card that had focus is gone once the project has scenes
-  toast(`Started from the “${tpl.title}” template`, { action: { label: 'Undo', fn: undo } });
+  toast(`Started from the “${tpl.title}” template.${note}`, { action: { label: 'Undo', fn: undo } });
 }
 function renderTemplates() {
   const host = $('templates'); host.replaceChildren();
@@ -930,7 +949,7 @@ function reviewScript() {
   $('review-list').replaceChildren(...SCRIPT.plan.map(reviewRow));
   scriptStep('review');
   // only now are the canvases on screen, and only canvases on screen get drawn
-  const kit = SCRIPT.kind === 'release' && $('release-kit')?.checked ? BRAND.kit : project.brand, looks = SCRIPT.plan.flatMap((l) => l.options).map((o) => (kit ? brandScene(o, kit) : o));
+  const kit = SCRIPT.kind === 'release' && $('release-kit')?.checked ? BRAND.kit : new FormData($('script-form')).get('script-mode') === 'append' || !project.scenes.length ? project.brand : null, looks = SCRIPT.plan.flatMap((l) => l.options).map((o) => (kit ? brandScene(o, kit) : o));
   $('review-list').querySelectorAll('canvas').forEach((cv, n) => requestThumb(cv, STYLE_MAP[looks[n].style], looks[n].payload, project.aspect));
   $('script-form').querySelector('.dlg-scroll').scrollTop = 0; $('review-go').focus();
 }
@@ -961,12 +980,14 @@ function addScenes(scenes, title, source, brand = null, mood = '') {
   const room = LIMITS.scenes - (mode === 'append' ? project.scenes.length : 0);
   const add = scenes.slice(0, Math.max(0, room));
   if (!add.length) return toast(`A project can have up to ${LIMITS.scenes} scenes.`);
-  commit((p) => { if (brand) p.brand = brand; if (mood && p.audio.mood === 'auto' && (mode !== 'append' || !p.scenes.length)) p.audio.mood = mood; if (mode === 'append') { if (p.scenes.length) add[0].transition = 'fade'; p.scenes.push(...add); } else { p.scenes = add; if (p.title === 'Untitled video' || !p.title.trim()) p.title = title; } }, { scope: 'all' });
+  // other scenes were here: this is a new project, so the old title, brand and voice-over must not end up on it
+  const fresh = mode !== 'append' && project.scenes.length > 0, had = voice; if (fresh) savePending();
+  commit((p) => { if (fresh) { useDraft(newDraftId()); delete p.brand; p.title = title; } if (brand) p.brand = brand; if (mood && p.audio.mood === 'auto' && (mode !== 'append' || !p.scenes.length)) p.audio.mood = mood; if (mode === 'append') { if (p.scenes.length) add[0].transition = 'fade'; p.scenes.push(...add); } else { p.scenes = add; if (p.title === 'Untitled video' || !p.title.trim()) p.title = title; } }, { scope: 'all' });
   sel = mode === 'append' ? project.scenes.length - add.length : 0;
   changed('all'); seek(sceneLocalPoster(sel), { keepPlaying: false });
   $('dlg-script').close();
   const left = sampleReport(project).length;
-  toast(`Built ${add.length} scene${add.length === 1 ? '' : 's'} ${source}${add.length < scenes.length ? ` (limit ${LIMITS.scenes})` : ''}${left ? `. ${left} still show${left === 1 ? 's' : ''} sample content` : ''}`, { action: { label: 'Undo', fn: undo } });
+  toast(`Built ${add.length} scene${add.length === 1 ? '' : 's'} ${source}${add.length < scenes.length ? ` (limit ${LIMITS.scenes})` : ''}${left ? `. ${left} still show${left === 1 ? 's' : ''} sample content` : ''}${had && !voice ? '. The voice-over stayed with the earlier project' : ''}`, { action: { label: 'Undo', fn: undo } });
 }
 function openAi() { scriptStep('ai'); $('ai-reply').value = ''; $('ai-error').hidden = true; $('ai-go').disabled = true; $('ai-copy').focus(); }
 async function copyAiPrompt() {
@@ -1031,6 +1052,28 @@ function applyKit(kit) {
 }
 
 // ------------------------------------------------------------------------------------------------ files, sharing, persistence
+/** The projects that made way for another one, newest first. */
+function earlierGroup() {
+  const all = drafts.list().filter((d) => d.id !== draftId);
+  return h('div', { id: 'earlier', hidden: !all.length }, ...(all.length ? [group('Earlier projects',
+    h('p', { class: 'hint', text: 'Kept on this device when another project took their place. Voice-overs are not kept after you close the page.' }),
+    ...all.map((d) => h('div', { class: 'earlier-row' },
+      h('span', { class: 'earlier-text' }, h('b', { text: String(d.project.title || 'Untitled video').slice(0, LIMITS.title) }), h('span', { class: 'hint', text: `${d.project.scenes.length} scene${d.project.scenes.length === 1 ? '' : 's'} · ${new Date(d.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` })),
+      h('button', { class: 'btn btn-sm', type: 'button', 'aria-label': `Open ${d.project.title}`, onclick: () => openEarlier(d.id) }, 'Open'),
+      h('button', { class: 'btn btn-ghost btn-sm icon-btn', type: 'button', 'aria-label': `Delete ${d.project.title}`, 'data-tip': 'Delete', onclick: () => forgetEarlier(d) }, icon('trash')))))] : []));
+}
+function renderEarlier() { $('earlier')?.replaceWith(earlierGroup()); }
+function openEarlier(id) {
+  const d = drafts.list().find((x) => x.id === id); if (!d) return renderEarlier();
+  const p = validateProject(d.project).project, note = replaceProject((q) => Object.assign(q, p), id); save.flush(); seek(0, { keepPlaying: false });
+  toast(`Opened “${p.title}”.${note}`, { action: { label: 'Undo', fn: undo } });
+}
+function forgetEarlier(d) {
+  if (!confirmTwice(d.id)) return toast(`Press delete again to remove “${d.project.title}” from this device. This cannot be undone.`);
+  drafts.remove(d.id); renderEarlier(); toast('Removed from this device');
+}
+let asked = { id: '', at: 0 };
+function confirmTwice(id) { const yes = asked.id === id && performance.now() - asked.at < 8000; asked = { id: yes ? '' : id, at: performance.now() }; return yes; }
 function saveJson() {
   const p = validateProject(project).project, images = packImages(imageIds(p, STYLE_MAP));
   const json = JSON.stringify(Object.keys(images).length ? { ...p, images } : p, null, 2);
@@ -1052,9 +1095,8 @@ async function openJson(file) {
   if (!v.project.scenes.length) return toast(`That file has no scenes XplainVid can use, ${keep}`, { tone: 'error' });
   const pics = await unpackImages(images); v.errors.push(...pics.errors); remapImages(v.project, pics.map, STYLE_MAP);
   for (const id of Object.values(pics.map)) saveImage(id);
-  commit((p) => { delete p.brand; Object.assign(p, v.project); }, { scope: 'all' });
-  sel = 0; changed('all'); seek(0, { keepPlaying: false });
-  toast(v.errors.length ? `Opened with ${v.errors.length} fix${v.errors.length === 1 ? '' : 'es'}: ${v.errors[0]}` : `Opened “${v.project.title}”`, { action: { label: 'Undo', fn: undo }, timeout: 6000 });
+  const note = replaceProject((p) => Object.assign(p, v.project)); seek(0, { keepPlaying: false });
+  toast(`${v.errors.length ? `Opened with ${v.errors.length} fix${v.errors.length === 1 ? '' : 'es'}: ${v.errors[0]}` : `Opened “${v.project.title}”.`}${note}`, { action: { label: 'Undo', fn: undo }, timeout: 6000 });
 }
 function shareUrl() {
   const base = location.href.split('#')[0];
@@ -1079,15 +1121,14 @@ async function copyShare() {
   catch { $('share-url').focus(); $('share-url').select(); toast('Press Ctrl+C to copy the selected link'); }
 }
 function newProject() {
-  if (!project.scenes.length) return;
-  commit((p) => { delete p.brand; Object.assign(p, emptyProject()); }, { scope: 'all' });
-  sel = 0; t = 0; changed('all');
-  toast('Started a new project', { action: { label: 'Undo', fn: undo } });
+  if (!project.scenes.length && !voice) return;
+  replaceProject((p) => Object.assign(p, emptyProject())); t = 0;
+  toast('Started a new project. The last one is under Project, Earlier projects.', { action: { label: 'Undo', fn: undo } });
 }
 let openOnStart = '';
 function loadInitial() {
   let restored = null;
-  const raw = store.get(STORE_KEY);
+  const raw = store.get(PROJECT_KEY); draftId = drafts.meta().id; if (raw && drafts.meta().untouched) untouched = raw;
   if (raw) { const v = validateProject(raw); if (v.project.scenes.length || v.ok) restored = v.project; }
   project = restored || emptyProject();
   // deep links: #project=<b64>  or  #style=<id>&p=<b64>&aspect=<a>
@@ -1106,10 +1147,10 @@ function loadInitial() {
     } else toast('That style is not available in this version.', { tone: 'error' });
   }
   if (imported) {
-    if (project.scenes.length) hist.past.push(JSON.stringify({ project, sel: 0 }));
-    project = imported.p;
-    toast(`${imported.msg}${hist.past.length ? ' Your previous project is one Undo away.' : ''}`, hist.past.length ? { action: { label: 'Undo', fn: undo }, timeout: 7000 } : {});
-    store.set(STORE_KEY, JSON.stringify(project));
+    if (project.scenes.length) hist.past.push(JSON.stringify({ project, sel: 0, draftId }));
+    project = imported.p; draftId = newDraftId(); untouched = JSON.stringify(project);
+    toast(`${imported.msg}${hist.past.length ? ' Your previous project is one Undo away, and kept under Project, Earlier projects.' : ''}`, hist.past.length ? { action: { label: 'Undo', fn: undo }, timeout: 7000 } : {});
+    if (!drafts.save(draftId, project, true)) saveState = 'error';
   }
   if (q.has('release')) openOnStart = 'release';
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -1123,7 +1164,7 @@ async function openExport() {
   pause();
   EXP.fps = FPS_OPTIONS.includes(project.fps) && project.fps !== 25 ? project.fps : 30;
   showExportState('setup');
-  $('export-sub').textContent = `${project.title} · ${fmtDur(totalDuration())} · ${project.scenes.length} scene${project.scenes.length === 1 ? '' : 's'} · ${project.aspect}`;
+  $('export-sub').textContent = `${project.title} · ${fmtDur(totalDuration())} · ${project.scenes.length} scene${project.scenes.length === 1 ? '' : 's'} · ${project.aspect}${voice ? ` · voice-over: ${voice.name}` : ''}`;
   openDialog($('dlg-export'));
   if (!EXP.caps) { $('format-card').textContent = 'Checking what this browser can encode…'; EXP.caps = await probeExport(); }
   syncExportSetup();
@@ -1357,7 +1398,7 @@ function bind() {
   new ResizeObserver(() => { fitPreview(); renderTimeline(); }).observe($('viewer'));
   document.addEventListener('fullscreenchange', () => { fitPreview(); requestDraw(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
-  addEventListener('pagehide', () => { if (voice?.url) URL.revokeObjectURL(voice.url); if (EXP.url) URL.revokeObjectURL(EXP.url); prefs.sel = sel; savePrefs(); });
+  addEventListener('pagehide', () => { savePending(); for (const v of voices.values()) URL.revokeObjectURL(v.url); if (EXP.url) URL.revokeObjectURL(EXP.url); prefs.sel = sel; savePrefs(); });
   bindTimeline(); bindDialogs(); bindMenu(); bindKeys(); bindTheme();
 }
 
@@ -1365,7 +1406,7 @@ async function boot() {
   loadInitial();
   BRAND = createBrandKit({ $, h, icon, field, counterFor, segControl, switchRow, toast, store, slug, openDialog, canApply: () => project.scenes.length > 0, onApply: applyKit });
   const inUse = new Set([...imageIds(project, STYLE_MAP), ...(BRAND.kit.logo ? [BRAND.kit.logo] : [])]);
-  const undoable = hist.past.flatMap((s) => imageIds(JSON.parse(s).project, STYLE_MAP)); // a link opened over a project: that project is one Undo away
+  const undoable = [...hist.past.map((s) => JSON.parse(s).project), ...drafts.list().map((d) => validateProject(d.project).project)].flatMap((p) => imageIds(p, STYLE_MAP)); // a link opened over a project: that project is one Undo away
   const lost = (await restoreImages([...new Set([...inUse, ...undoable])])).filter((id) => inUse.has(id));
   bind();
   comp.onStageReady = () => { if (!playing) requestDraw(); };
