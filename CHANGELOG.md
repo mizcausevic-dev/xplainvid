@@ -29,6 +29,11 @@ Publish a release and its videos are attached to the workflow run.
 ### Fixed
 - Returning visitors could get a mix of old and new files
 - A style opened from a link could freeze the page on computers without a graphics card
+- A release video could link to a dependency named in the notes instead of your own project
+- Some layouts showed only the first of three changes
+- A private beta was announced as if everybody could get it
+- Opening a link, a file or a template could replace your saved project. Studio now keeps the last eight under Earlier projects
+- A voice-over, title or brand could follow you into the next project
 
 ## 1.0.0
 

@@ -19,8 +19,11 @@ inputs:
     description: The release tag, for example v3.0.0.
     default: ''
   repo:
-    description: The repository address. Used for the name and link when the notes and brand kit have none.
+    description: The repository address. The video links here unless the brand kit has a link. Links inside the notes never replace it.
     default: ${{ github.server_url }}/${{ github.repository }}
+  prerelease:
+    description: Set to true for a beta or other pre-release. The video then says so instead of announcing a launch.
+    default: 'false'
   brand:
     description: Path to a brand kit file in your checked out repository (Studio, Brand kit, Save file).
     default: ''
@@ -64,6 +67,7 @@ runs:
         REPO: ${{ inputs.repo }}
         BRAND: ${{ inputs.brand }}
         CTA: ${{ inputs.cta }}
+        PRERELEASE: ${{ inputs.prerelease }}
         SCALE: ${{ inputs.scale }}
         ACTION_DIR: ${{ github.action_path }}
         OUT: ${{ runner.temp }}/xplainvid-release
@@ -73,6 +77,7 @@ runs:
         [ -n "$TAG" ] && args+=(--tag "$TAG")
         [ -n "$BRAND" ] && args+=(--brand "$BRAND")
         [ -n "$CTA" ] && args+=(--cta "$CTA")
+        [ "$PRERELEASE" = true ] && args+=(--prerelease)
         printf '%s' "$NOTES" | node "$ACTION_DIR/tools/release.mjs" "${args[@]}"
 
     - name: Upload the videos

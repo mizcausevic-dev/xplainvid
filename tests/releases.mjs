@@ -13,31 +13,31 @@ export const RELEASES = [
 
 **Full Changelog**: https://github.com/acme/relay/compare/v1.8.0...v1.9.0`,
   want: { name: 'relay', version: 'v1.9.0', url: 'github.com/acme/relay', has: ['webhooks', '2.4 s', '600 ms'], not: ['vite', '@', 'pull/', 'contribution', 'quickstart'], moment: 'change' } },
-  { id: 'hand-written', text: `# Lumen 3.0: search that keeps up
+  { id: 'hand-written', text: `# Larkspur 3.0: find it faster
 
-Lumen 3 rebuilds search from the ground up.
+Larkspur 3 rebuilds search from the ground up.
 
 ### ✨ Instant search
 Results appear as you type, even across a million notes. No more waiting.
 
-### 🔒 Private by default
+### 🔒 Private from the start
 New notebooks are only visible to you.
 
 ### Offline mode
-Everything works on a plane.
+It all works on a plane.
 
 ${F}diff
 --- a/src/search.ts
 +++ b/src/search.ts
  export function search(q) {
--  return db.scan(q);
-+  return index.lookup(q, { fuzzy: true });
+-  return db.scanAll(q);
++  return index.find(q, { fuzzy: true });
 ${F}
 
 ${F}sh
-npm install lumen@3
+npm install larkspur@3
 ${F}`,
-  want: { name: 'Lumen', version: '3.0', url: '', has: ['Instant search', 'Private by default', 'Offline mode', 'return db.scan(q);'], not: ['✨', '```', 'a/src'], moment: 'code' } },
+  want: { name: 'Larkspur', version: '3.0', url: '', has: ['Instant search', 'Private from the start', 'Offline mode', 'return db.scanAll(q);'], not: ['✨', '```', 'a/src'], moment: 'code' } },
   { id: 'keep-a-changelog', over: { name: 'Tabula', url: 'https://tabula.example/' }, text: `# Changelog
 All notable changes to this project.
 

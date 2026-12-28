@@ -37,7 +37,8 @@ const { readHeader } = await import('../engine/images.js');
 const { toSrt } = await import('../engine/srt.js');
 const { crc32, zip } = await import('../engine/zip.js');
 const { RELEASES } = await import('./releases.mjs');
-const { SAMPLES } = await import('../app/samples.js');
+const { HERO_NOTES, SAMPLES } = await import('../app/samples.js');
+const { PROJECT_KEY, createDrafts } = await import('../app/drafts.js');
 
 const has = (bin, arg = '-version') => { const r = spawnSync(bin, [arg], { stdio: 'ignore' }); return !r.error && r.status === 0; };
 let chromium = null, GL_ARGS = [];
@@ -306,6 +307,61 @@ describe('release notes to video', () => {
   });
   it('a tag that is written differently from the title does not double the version', () => {
     assert.equal(planRelease('# Lumen 3.0\n- Faster', { version: 'v3.0.0' }).release.name, 'Lumen');
+  });
+});
+
+describe('release notes: nothing wrong or missing may reach a customer', () => {
+  const says = (notes, over) => { const { release, plan, missing } = planRelease(notes, over); return { url: release.url, name: release.name, version: release.version, first: plan[0].text, last: plan.at(-1).text, all: JSON.stringify(plan), missing: missing.join(' ') }; };
+  const dep = '- Added CSV imports using [Parser](https://github.com/vendor/parser/releases/tag/v9.9.0)\n- Added search';
+  it('the video never links to somebody else', () => {
+    const own = says(`# Atlas 2.1\n${dep}`, { repo: 'https://github.com/acme/atlas' }); assert.equal(own.url, 'github.com/acme/atlas'); assert.ok(own.last.includes('github.com/acme/atlas')); assert.ok(!own.all.includes('vendor'));
+    assert.equal(says(`# Atlas\n${dep}`, { repo: 'https://github.com/acme/atlas', url: 'https://atlas.example/go' }).url, 'atlas.example/go');
+    const none = says(`# Atlas\n${dep}`); assert.deepEqual([none.url, none.version], ['', '']); assert.match(none.missing, /vendor\/parser.*Type yours/); assert.ok(!none.all.includes('vendor'));
+    assert.equal(says(dep).name, '', 'a dependency does not name the product');
+    assert.equal(says(`# Atlas\n${dep}\n\nhttps://github.com/acme/atlas`).url, 'github.com/acme/atlas');
+    assert.equal(says(`${dep}\n\n**Full Changelog**: https://github.com/acme/atlas/compare/v1.0...v1.1`).version, 'v1.1');
+    assert.equal(says(`# Atlas 2.1\n${dep}\n\nhttps://www.atlas.example/new`).url, 'www.atlas.example/new'); assert.equal(says(`# Atlas 2.1\n${dep}\n\nhttps://blog.example/post`).url, '');
+  });
+  it('a beta is called a beta, and only a real release is announced as one', () => {
+    const at = (title, intro = '', over = {}) => says(`# ${title}\n\n${intro}\n\n- Added CSV exports\n- Fixed the beta banner`, over);
+    for (const [t, i, o] of [['Atlas 2.1 private beta', ''], ['Atlas 2.1', 'Atlas is now in private beta.'], ['Atlas 2.1', 'Do not publish yet. Available to invited teams only.'], ['Atlas 2.1 public beta', ''], ['Atlas v2.1.0-beta.2', ''], ['Atlas v2.1.0-rc.1', ''], ['Atlas', '', { version: 'v2.1.0-alpha' }], ['Atlas 2.1', '', { prerelease: true }]]) { const r = at(t, i, o); assert.ok(!/ is out|\bGet /.test(r.all), `${t} ${i}: ${r.first} ${r.last}`); }
+    assert.match(at('Atlas 2.1 private beta').first, /is in private beta/); assert.match(at('Atlas 2.1 private beta').missing, /Check who may see it/); assert.match(at('Atlas 2.1 public beta').last, /^Try /); assert.match(at('Atlas v2.1.0-rc.1').first, /is a release candidate/);
+    for (const [t, i] of [['Atlas 2.1', ''], ['Atlas 2.1', 'Atlas is out of beta.'], ['Atlas 2.1', 'After months of beta, it is generally available.']]) assert.match(at(t, i).first, /is out/);
+  });
+  it('every change that was picked is on screen, in every look on offer', () => {
+    for (let n = 18; n <= 40; n++) {
+      const items = ['Added CSV exports', `Added ${'keyboard shortcuts on every tablet'.slice(0, n - 6).replace(/ $/, 's')}`, 'Fixed search on mobile'], { plan } = planRelease(`# Atlas 2.1\n\n${items.map((x) => `- ${x}`).join('\n')}`);
+      for (const l of plan.filter((x) => x.beat === 'change' && x.intent === 'list')) for (const o of l.options) for (const x of items) assert.ok(JSON.stringify(o.payload).toLowerCase().includes(x.toLowerCase()), `${n} characters, ${o.style} drops "${x}"`);
+      const shown = plan.map((l) => JSON.stringify(l.options[0].payload)).join(' ').toLowerCase(); for (const x of items) assert.ok(shown.includes(x.toLowerCase()), `${n} characters: "${x}" is missing`);
+    }
+  });
+  it('the home page example is still sample copy after the planner has read it, untouched or half edited', () => {
+    const left = (text) => sampleReport(validateProject({ version: 1, scenes: scenesFromPlan(planRelease(text).plan) }).project).length;
+    assert.equal(left(HERO_NOTES), 4); assert.ok(left(HERO_NOTES.replace('Lumen 3.0: search that keeps up', 'Atlas 2.1')) >= 2);
+    assert.equal(left('# Atlas 2.1\n- Offline mode\n- Bulk export\n- Private by default'), 0, 'common phrases in real notes are not ours');
+    const p = validateProject({ version: 1, scenes: scenesFromPlan(planRelease(HERO_NOTES).plan) }).project; for (const s of p.scenes) for (const k of [...Object.keys(s.origin), '@caption']) s.origin[k] = 'kept'; assert.deepEqual(sampleReport(p), [], 'somebody can still choose to keep it');
+  });
+});
+
+describe('earlier projects', () => {
+  const memory = (room = Infinity) => { const m = new Map(); return { m, get: (k) => m.get(k) ?? null, set: (k, v) => { if ([...m].reduce((a, [x, y]) => a + (x === k ? 0 : y.length), v.length) > room) return false; m.set(k, v); return true; } }; };
+  const film = (title, pad = 0) => ({ title, scenes: [{ style: 'swiss-grid', payload: { title: 'x'.repeat(pad) } }] }), titles = (d) => d.list().map((x) => x.project.title);
+  it('a project that makes way is kept, once, and leaves the list when it is current again', () => {
+    const s = memory(), d = createDrafts(s); s.set(PROJECT_KEY, JSON.stringify(film('From an older version')));
+    assert.ok(d.save('b', film('B'))); assert.ok(d.save('b', film('B, edited'))); assert.deepEqual(titles(d), ['From an older version']);
+    assert.ok(d.save('c', film('An opened link'), true)); assert.ok(d.save('d', film('D'))); assert.deepEqual(titles(d), ['B, edited', 'From an older version'], 'a link nobody edited is not worth keeping');
+    assert.ok(d.save('b', film('B again'))); assert.deepEqual(titles(d), ['D', 'From an older version']);
+    // a second tab still on its own project: each write keeps what the other one saved
+    const tab2 = createDrafts(s); tab2.save('d', film('D from tab 2')); assert.deepEqual(titles(d), ['B again', 'From an older version']);
+  });
+  it('when there is no room, nothing is lost: the oldest make way, and the last one is never written over', () => {
+    const s = memory(2000), d = createDrafts(s); for (const x of ['a', 'b', 'c', 'e']) d.save(x, film(x, 500)); assert.ok(titles(d).length >= 2 && titles(d)[0] === 'c' && !titles(d).includes('a'));
+    const tiny = memory(900), t = createDrafts(tiny); assert.ok(t.save('a', film('mine', 500))); assert.equal(t.save('b', film('theirs', 100)), false); assert.equal(JSON.parse(tiny.get(PROJECT_KEY)).title, 'mine');
+    for (let room = 300; room < 1500; room++) { // whatever the room, every project that was saved is still somewhere after a refusal and a second try
+      const q = memory(room), e = createDrafts(q), have = () => [JSON.parse(q.get(PROJECT_KEY) || '{}').title, ...titles(e)]; if (!e.save('a', film('mine', 200))) continue;
+      for (let i = 0; i < 2; i++) { e.save('a-much-longer-draft-id', film('new', 195)); assert.ok(have().includes('mine'), `${room} characters of room, try ${i + 1}`); }
+    }
+    for (const bad of ['null', '{', '[1,{"id":3}]']) { const b = memory(); b.set('xv.studio.earlier.v1', bad); b.set(PROJECT_KEY, bad); assert.deepEqual(createDrafts(b).list(), []); assert.ok(createDrafts(b).save('z', film('z'))); }
   });
 });
 
@@ -783,9 +839,9 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     // brand kit, from the release dialog
     await page.click('#release-brand .link-btn'); await page.setInputFiles('#brand-logo-file', { name: 'logo.png', mimeType: 'image/png', buffer: await png(300, 90, 'Logo') }); await page.waitForSelector('#brand-body .img-thumb img');
     await page.getByLabel('Main color hex value').fill('#0b5cff'); await page.keyboard.press('Tab'); await page.locator('#brand-body select').selectOption('round'); await page.click('#dlg-brand [data-close]');
-    await page.fill('#release-text', RELEASES[1].text); await page.fill('#release-url', 'lumen.example'); assert.equal(await page.inputValue('#release-name'), 'Lumen'); assert.equal(await page.inputValue('#release-version'), '3.0');
+    await page.fill('#release-text', RELEASES[1].text); await page.fill('#release-url', 'larkspur.example'); assert.equal(await page.inputValue('#release-name'), 'Larkspur'); assert.equal(await page.inputValue('#release-version'), '3.0');
     await page.click('#script-go'); await page.waitForSelector('#review-list .rv'); await page.click('#review-go');
-    let p = await project(); assert.deepEqual(p.scenes.map((s) => s.style), ['kinetic-stomp', 'swiss-grid', 'code-diff', 'laptop-reveal']); assert.equal(p.title, 'Lumen 3.0'); assert.equal(p.brand.font, 'round'); assert.match(p.brand.logo, /^img-/); assert.equal(p.scenes[1].payload.accent, '#0b5cff');
+    let p = await project(); assert.deepEqual(p.scenes.map((s) => s.style), ['kinetic-stomp', 'swiss-grid', 'code-diff', 'laptop-reveal']); assert.equal(p.title, 'Larkspur 3.0'); assert.equal(p.brand.font, 'round'); assert.match(p.brand.logo, /^img-/); assert.equal(p.scenes[1].payload.accent, '#0b5cff');
     // a screenshot: a fake one is refused, a real one is kept as an id
     await page.locator('#scene-list > *').nth(3).click(); const pick = page.locator('[data-field="image"] input[type=file]');
     await pick.setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('<svg onload="alert(1)">'.padEnd(200)) }); await page.getByText('Only PNG, JPEG and WebP').waitFor(); assert.equal((await project()).scenes[3].payload.image, '');
@@ -891,6 +947,41 @@ describe('e2e: pages load without console errors', { skip: SKIP_E2E }, () => {
     await page.click('#themeBtn'); assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
     await page.click('.show[data-id="aeo-sdk-go"] .show-play'); await page.waitForSelector('.show[data-id="aeo-sdk-go"].is-live'); await page.click('.show[data-id="aeo-sdk-go"] .show-play'); assert.equal(await page.locator('.show canvas').count(), 0);
     await page.click('.show[data-id="aeo-visualizer"] .show-actions a'); await page.waitForFunction(() => window.XVStudio?.ready); assert.equal(await page.inputValue('#doc-title'), 'AEO Visualizer 1.1.0'); assert.deepEqual(errors, []); await page.close();
+  });
+  it('Studio: opening another project never costs you yours, and no voice-over, title or brand follows along', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } }), page = await ctx.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    const open = async (hash) => { await page.goto('about:blank'); await page.goto(`${srv.url}/studio.html${hash}`); await page.waitForFunction(() => document.body.classList.contains('is-ready')); }, title = () => page.evaluate(() => window.XVStudio.project.title);
+    const film = (name, brand) => ({ version: 1, title: name, ...(brand && { brand: { accent: '#0b5cff', font: 'round', logo: '', plate: 'auto', showLogo: true } }), scenes: [{ style: 'swiss-grid', payload: { index: '', kicker: '', title: name, points: ['One'], footer: '' }, duration: 2, caption: name }] });
+    const file = (p) => page.setInputFiles('#file-json', { name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(p)) }), now = (name) => page.waitForFunction((x) => window.XVStudio.project.title === x, name);
+    const rate = 8000, wav = Buffer.alloc(44 + rate * 2); wav.write('RIFF', 0); wav.writeUInt32LE(36 + rate * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(rate * 2, 40); for (let i = 0; i < rate; i++) wav.writeInt16LE(Math.round(9000 * Math.sin(i / 5)), 44 + i * 2);
+    const voice = async () => { await page.click('#btn-export'); const text = await page.textContent('#export-sub'); await page.click('#exp-cancel'); return /client-a\.wav/.test(text); };
+    await open(''); await file(film('Client A', true)); await now('Client A'); await page.fill('#doc-title', 'Client A final'); // the last edit is younger than the autosave delay
+    await page.setInputFiles('#file-voice', { name: 'client-a.wav', mimeType: 'audio/wav', buffer: wav }); await page.waitForFunction(() => document.querySelector('.vo-name')?.textContent === 'client-a.wav'); assert.equal(await voice(), true, 'the export dialog names the voice-over');
+    // open a file, undo, start new, undo, replace from release notes
+    await file(film('Client B')); await now('Client B'); assert.equal(await voice(), false, 'Open'); await page.click('#btn-undo'); await now('Client A final'); assert.equal(await voice(), true, 'Undo brings the voice-over back');
+    await page.evaluate(() => document.querySelector('[data-act="new"]').click()); await now('Untitled video'); assert.equal(await page.locator('.vo-name').count(), 0, 'New'); await page.click('#btn-undo'); await now('Client A final');
+    await page.evaluate(() => document.querySelector('[data-act="release"]').click()); await page.fill('#release-text', '# Borealis 1.2\n- Bulk export\n- Dark mode\n- Faster search'); await page.click('#script-go'); await page.click('#review-go'); await now('Borealis 1.2'); assert.equal(await voice(), false, 'Replace'); assert.equal(await page.evaluate(() => window.XVStudio.project.brand), undefined);
+    // a remix link and a fresh page: Undo is gone, the project is not
+    await open(`#project=${encodePayload(film('A remix'))}`); assert.equal(await title(), 'A remix'); await open(''); assert.equal(await title(), 'A remix');
+    const names = () => page.locator('.earlier-text b').allTextContents(); assert.deepEqual(await names(), ['Borealis 1.2', 'Client A final', 'Client B']);
+    await page.getByRole('tab', { name: 'Project' }).click(); await page.locator('.earlier-row', { hasText: 'Client A final' }).getByRole('button', { name: /^Open/ }).click(); await now('Client A final'); assert.equal((await page.evaluate(() => window.XVStudio.project.brand)).font, 'round');
+    assert.deepEqual(await names(), ['Borealis 1.2', 'Client B']); const del = page.locator('.earlier-row', { hasText: 'Client B' }).getByRole('button', { name: /^Delete/ }); await del.click(); assert.equal((await names()).length, 2, 'one press asks first'); await del.click(); assert.deepEqual(await names(), ['Borealis 1.2']);
+    // a full list changes without getting longer, and the pane has to follow
+    for (let i = 1; i <= 10; i++) { await file(film(`Film ${i}`)); await now(`Film ${i}`); } await page.waitForTimeout(700); assert.deepEqual((await names()).slice(0, 2), ['Film 9', 'Film 8']); assert.equal((await names()).length, 8); for (let i = 0; i < 10; i++) await page.click('#btn-undo'); await now('Client A final'); await page.waitForTimeout(700); await page.evaluate(() => localStorage.removeItem('xv.studio.earlier.v1'));
+    // two tabs: the older tab keeps editing its own project, and neither one is lost
+    const two = await ctx.newPage(); await two.goto(`${srv.url}/studio.html#project=${encodePayload(film('Second tab'))}`); await two.waitForFunction(() => document.body.classList.contains('is-ready')); await two.fill('#doc-title', 'Second tab, edited'); await two.waitForTimeout(700);
+    await page.fill('#doc-title', 'Client A v2'); await page.waitForTimeout(700); await open(''); assert.equal(await title(), 'Client A v2'); assert.deepEqual(await names(), ['Second tab, edited']);
+    assert.deepEqual(errors, []); await ctx.close();
+  });
+  it('home page: clearing the notes takes the old name, scenes and JSON with it, and typing brings a new video', async () => {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 } }); await page.goto(`${srv.url}/index.html`); await page.waitForSelector('#hero-frame.is-ready'); await page.click('#hero-props-toggle');
+    const left = () => page.evaluate(() => ({ text: ['hero-json', 'hero-name', 'hero-tabs', 'hero-coll'].map((id) => document.getElementById(id).textContent).join(''), label: document.getElementById('hero-canvas').getAttribute('aria-label'), json: document.getElementById('hero-props').hidden, seen: getComputedStyle(document.getElementById('hero-canvas')).visibility, off: ['hero-play', 'hero-copy-json', 'hero-props-toggle'].every((id) => document.getElementById(id).disabled) }));
+    for (const how of ['clear', 'nothing to read']) {
+      if (how === 'clear') await page.click('#hero-clear'); else await page.fill('#hero-notes', '# ');
+      await page.waitForSelector('#hero-frame.is-empty'); const x = await left(); assert.equal(x.text, '', how); assert.ok(!/Lumen|Atlas/.test(x.label)); assert.deepEqual([x.json, x.seen, x.off], [true, 'hidden', true], how);
+      await page.fill('#hero-notes', '# Atlas 2.1\n- Bulk export\n- Dark mode\n- Faster search'); await page.waitForSelector('#hero-frame.is-ready'); assert.equal(await page.textContent('#hero-name'), 'Atlas 2.1'); assert.equal(await page.locator('#hero-frame.is-empty').count(), 0); assert.equal(await page.isEnabled('#hero-play'), true);
+    }
+    await page.close();
   });
   it('job presets open the right project in Studio', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });

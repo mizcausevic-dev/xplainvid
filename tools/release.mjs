@@ -3,10 +3,11 @@
 //
 //   node tools/release.mjs --notes notes.md --out-dir out/release
 //        [--title "Lumen 3.0"] [--tag v3.0.0] [--repo https://github.com/you/lumen] [--name Lumen] [--url lumen.example] [--cta "Update now"]
-//        [--brand brand.json] [--shapes 16:9,9:16,1:1] [--scale 1] [--fps 30] [--workers N] [--strict] [--plan]
+//        [--brand brand.json] [--shapes 16:9,9:16,1:1] [--scale 1] [--fps 30] [--workers N] [--prerelease] [--strict] [--plan]
 //
 // --notes -      read the notes from standard input
 // --plan         write project.json and the .srt, show the plan, and stop before rendering
+// --prerelease   say that this is a pre-release instead of announcing a launch (a beta in the notes or the tag does the same)
 // --strict       stop when the notes give no product name, version or change, and on any warning from the renderer
 //
 // The notes are read as text only. Nothing in them is run, fetched or passed to a shell. The same reader is used in Studio
@@ -24,14 +25,14 @@ import { toSrt } from '../engine/srt.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const die = (msg, code = 2) => { console.error(`error: ${msg}`); process.exit(code); };
-const VALUES = ['notes', 'title', 'tag', 'repo', 'name', 'url', 'cta', 'brand', 'out-dir', 'shapes', 'scale', 'fps', 'workers'], FLAGS = ['strict', 'plan', 'help'];
+const VALUES = ['notes', 'title', 'tag', 'repo', 'name', 'url', 'cta', 'brand', 'out-dir', 'shapes', 'scale', 'fps', 'workers'], FLAGS = ['prerelease', 'strict', 'plan', 'help'];
 const o = {};
 for (let i = 2; i < process.argv.length; i++) {
   const k = process.argv[i].replace(/^--/, '');
   if (!process.argv[i].startsWith('--') || ![...VALUES, ...FLAGS].includes(k)) die(`Unknown option "${process.argv[i]}". See --help.`);
   if (FLAGS.includes(k)) o[k] = true; else { if (process.argv[i + 1] === undefined) die(`--${k} needs a value.`); o[k] = process.argv[++i]; }
 }
-if (o.help || !o.notes) { const text = readFileSync(fileURLToPath(import.meta.url), 'utf8'); console.log(text.split('\n').slice(1, 15).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(o.help ? 0 : 2); }
+if (o.help || !o.notes) { const text = readFileSync(fileURLToPath(import.meta.url), 'utf8'); console.log(text.split('\n').slice(1, 16).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(o.help ? 0 : 2); }
 
 function readText(file, what, max) {
   if (file === '-') return readFileSync(0, 'utf8').slice(0, max);
@@ -51,7 +52,7 @@ if (o.repo && !/^https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+$/.test(o.repo)) die('--repo
 const body = readText(o.notes, 'Notes', 2_000_000).slice(0, RELEASE_MAX - 400);
 if (!body.trim()) die('The release notes are empty, so there is nothing to make a video from.');
 const first = o.title && !/^\s*#\s/.test(body) ? `# ${o.title.replace(/\s+/g, ' ')}\n\n` : '';
-const { release, plan, missing } = planRelease(`${first}${body}${o.repo ? `\n\n${o.repo}\n` : ''}`, { name: o.name || kit?.name, version: o.tag?.replace(/^.*[/@](?=v?\d)/, ''), url: o.url || kit?.url, cta: o.cta || kit?.cta });
+const { release, plan, missing } = planRelease(`${first}${body}`, { repo: o.repo, prerelease: o.prerelease, name: o.name || kit?.name, version: o.tag?.replace(/^.*[/@](?=v?\d)/, ''), url: o.url || kit?.url, cta: o.cta || kit?.cta });
 if (!plan.length) die(missing[0]);
 for (const m of missing) console.error(`note: ${m}`);
 if (o.strict) {

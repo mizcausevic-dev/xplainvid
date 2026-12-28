@@ -123,7 +123,8 @@ jobs:
           # brand: .github/brandkit.json   needs a checkout step first, see .github/workflows/release-video.yml
 ```
 
-It needs no token and no secrets. Notes reach the tool through an environment variable, never as part of a command. `--strict`
+The video links to your brand kit's address or your repository, never to a link inside the notes. A pre-release, or notes that say beta,
+are not announced as a launch. It needs no token and no secrets. Notes reach the tool through an environment variable, never as part of a command. `--strict`
 is always on: thin notes, an unreadable picture or leftover sample text stop the run instead of making a bad video.
 
 **How fast is it?** That depends on the machine. Studio shows the time after every export, and [BENCHMARK.md](BENCHMARK.md) has
